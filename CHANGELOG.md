@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.39 - 2026-12-02
+
+- Bypass the main server automatically. When the authority gives no answer for 20 seconds, the machine gates Claude on its own, and requests already waiting move over. It rejoins the authority after three healthy checks of all four lanes, 10 seconds apart. A bypass the operator set is never replaced or removed.
+- Give each authority request a 10 second connection deadline and a 45 second total deadline. An unreachable host used to hold a request for the system connect timeout.
+- The authority host never bypasses on its own, because its lane jobs hold the lane ports.
+
 ## 0.4.35 - 2026-11-25
 
 - Show recent model overloads in the Claude Lane Monitor. Sessions report each overloaded reply to their lane, and the lane counts them per model for five minutes. A report never pauses the lane.

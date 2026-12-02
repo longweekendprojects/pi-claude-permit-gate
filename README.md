@@ -139,7 +139,11 @@ Authority-client requests append each configured lane port to the HTTPS origin. 
 
 ### Working off the authority network
 
-An authority client has no automatic fallback: when the machine cannot reach the authority host, every gated request keeps waiting rather than sending an ungated one. Bypass is the operator's explicit answer for a machine that has to keep working while disconnected. It switches that machine to its own local daemon pools on the same lane ports, so requests are still gated, but only against local concurrency.
+When a machine cannot reach the authority host, bypass switches it to its own local daemon pools on the same lane ports, so requests are still gated, but only against local concurrency. The gate does this on its own, and the operator can also do it by hand.
+
+**Automatically.** When the authority gives no answer for 20 seconds, over at least two failed requests in a row, the gate turns bypass on for the whole machine. A request that fails without any answer, or a 502 or 504 from the Tailscale proxy with no authority body, counts as no answer. Any answer from the authority, including a refusal, resets the count, so a lane restart or a single dropped connection never detaches the machine. While this automatic bypass is on, every Pi session checks the health of all four lanes every 10 seconds. After three healthy checks in a row it removes the bypass, and the machine shares the authority pool again. An automatic bypass expires 10 minutes after it was last renewed, and the checks renew it while the authority stays down, so a machine with no running session rejoins on its own. The gate never replaces or removes a bypass the operator set. The authority host never bypasses automatically, because its own lane jobs hold the lane ports. Each authority request must connect within 10 seconds and finish within 45, so an unreachable host is noticed in about 20 seconds. Set `CLAUDE_PERMIT_GATE_AUTO_BYPASS_AFTER_MS=0` to turn automatic bypass off.
+
+**By hand.**
 
 ```text
 /claude-permit-bypass status
@@ -150,9 +154,9 @@ An authority client has no automatic fallback: when the machine cannot reach the
 
 The toggle takes effect within about a second; no restart is needed. A request already waiting for a shared permit, or still trying to hand one back to an unreachable authority, stops waiting and continues through the local gate instead. Its queued ticket is cancelled in the background when the authority answers, and otherwise expires there. Turning it on drops any shared lease this machine holds without contacting the authority, because the network is usually already gone, and the authority reclaims that lease on its own renewal deadline. Turning it off releases the local permit and returns the machine to the shared pool.
 
-Bypass trades the shared invariant for availability. While it is on, other machines on the same account no longer see this machine's usage, so running them at the same time over-subscribes the account. Use it when you expect to be the only active machine.
+Bypass trades the shared invariant for availability. While it is on, other machines on the same account no longer see this machine's usage, so running them at the same time can over-subscribe the account. The operator accepted that trade for automatic bypass on 2026-12-02.
 
-State lives in an owner-only `authority-client-bypass-v1.json` beside the authority configuration. Unreadable, malformed, group-readable, or expired state counts as off, so the machine returns to the shared pool rather than silently staying detached. `CLAUDE_PERMIT_GATE_BYPASS=1` pins bypass on for one process and outranks the file; the slash command refuses to fight it.
+State lives in an owner-only `authority-client-bypass-v1.json` beside the authority configuration. An automatic bypass is the same file with `reason` set to `automatic: main server unreachable`. Unreadable, malformed, group-readable, or expired state counts as off, so the machine returns to the shared pool rather than silently staying detached. `CLAUDE_PERMIT_GATE_BYPASS=1` pins bypass on for one process and outranks the file; the slash command refuses to fight it.
 
 The daemon reads its settings when it first starts. Each pool defaults to two concurrent requests, starts at two, backs off no lower than one, caps a throttle cooldown at one minute, and reclaims unrenewed permits after five minutes.
 
@@ -160,6 +164,7 @@ The daemon reads its settings when it first starts. Each pool defaults to two co
 | --- | ---: | --- |
 | `CLAUDE_PERMIT_GATE_DISABLE` | `0` | Set to `1` to bypass the extension for one process. |
 | `CLAUDE_PERMIT_GATE_BYPASS` | `0` | Set to `1` to pin an authority client to local gating for one process. |
+| `CLAUDE_PERMIT_GATE_AUTO_BYPASS_AFTER_MS` | `20000` | How long the authority must give no answer before an authority client bypasses it automatically. `0` turns automatic bypass off. |
 | `CLAUDE_PERMIT_GATE_PROVIDER_PORTS` | default map above | Comma-separated `provider:port` entries. |
 | `CLAUDE_PERMIT_GATE_MAX` | `2` | Maximum concurrent requests in a pool. |
 | `CLAUDE_PERMIT_GATE_START` | `2` | Initial pool concurrency. |

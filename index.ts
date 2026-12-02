@@ -36,6 +36,20 @@ const TICKET_AWAIT = process.env.CLAUDE_PERMIT_GATE_TICKET_AWAIT !== "0";
 const SESSION_LEDGER = process.env.CLAUDE_PERMIT_GATE_SESSION_LEDGER !== "0";
 const CLAIM_ON_OFFER = process.env.CLAUDE_PERMIT_GATE_CLAIM_ON_OFFER !== "0";
 const AWAIT_MS = 20_000;
+// Automatic bypass (createAutoBypass). How long the authority must stay unreachable before this machine gates
+// locally; 0 turns automatic bypass off. Isolated 5 s timeouts are routine on the tailnet and must never detach.
+const AUTO_BYPASS_AFTER_MS = Math.max(0, Number(process.env.CLAUDE_PERMIT_GATE_AUTO_BYPASS_AFTER_MS ?? 20_000) || 0);
+const AUTO_BYPASS_TTL_MS = 10 * 60_000;
+const AUTO_RETURN_PROBE_MS = 10_000;
+const AUTO_RETURN_HEALTHY_PROBES = 3;
+const AUTO_RETURN_PROBE_TIMEOUT_MS = 5_000;
+// Failures further apart than this do not form one outage. A live retry loop fails at least once a minute (connect
+// deadline plus retry delay), so a longer gap means the machine slept or sat idle, and the streak starts over.
+const AUTO_BYPASS_MAX_GAP_MS = 90_000;
+// The authority host runs the authority's lane jobs on the same loopback ports a bypass would give to local daemons.
+// A bypass there would either queue against the authority with the wrong protocol or take a port the authority needs
+// to restart, so the authority host never detaches on its own. bootstrap-client.mjs uses the same lane job labels.
+export function isAuthorityHost(home = os.homedir()): boolean { return AUTHORITY_PROVIDERS.some((provider) => fs.existsSync(path.join(home, "Library/LaunchAgents", `com.longweekendprojects.claude-permit-lane.${provider}.plist`))); }
 const WARNING_ATTEMPTS = positiveEnvInt("CLAUDE_PERMIT_GATE_ACQUIRE_WARNING_ATTEMPTS", "ANTHROPIC_PERMIT_GATE_ACQUIRE_WARNING_ATTEMPTS", 600, 1);
 const SPAWN_BACKOFF_MS = positiveEnvInt("CLAUDE_PERMIT_GATE_SPAWN_BACKOFF_MS", "ANTHROPIC_PERMIT_GATE_SPAWN_BACKOFF_MS", 1000, 100);
 const MAX_SPAWN_BACKOFF_MS = positiveEnvInt("CLAUDE_PERMIT_GATE_MAX_SPAWN_BACKOFF_MS", "ANTHROPIC_PERMIT_GATE_MAX_SPAWN_BACKOFF_MS", 30000, SPAWN_BACKOFF_MS);
@@ -76,12 +90,12 @@ function invalidLocalConfigMessage(reason: string): string {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // Remote bypass. A client machine that leaves the authority's network cannot reach the shared
-// authority at all, and authority-client mode has no fallback by design, so every provider request
-// blocks until the network returns. Bypass is the operator's explicit answer to that: it switches
-// this machine to its own local daemon pool for the same lane ports, gating concurrency locally
-// instead of sharing it. It is deliberately a per-machine operator decision, not an automatic
-// failover, because a machine that silently stops sharing capacity double-spends the account
-// whenever another machine is still working. It is read per request so the toggle needs no restart.
+// authority at all, so every provider request would block until the network returns. Bypass
+// switches this machine to its own local daemon pool for the same lane ports, gating concurrency
+// locally instead of sharing it. The operator can set it, and the gate sets it on its own when the
+// authority stops answering (see createAutoBypass). While it is on, the other machines cannot see
+// this machine's usage, so the account can run more requests than the authority allows; the
+// operator accepted that on 2026-12-02. It is read per request so a change needs no restart.
 export type BypassState = { enabled: boolean; source: "environment" | "file" | "none"; since?: number; expiresAtEpochMs?: number | null; reason?: string; expired?: boolean; invalid?: string };
 const BYPASS_ENVIRONMENT = process.env.CLAUDE_PERMIT_GATE_BYPASS === "1";
 export function bypassStatePath(configFile: string): string { return path.join(path.dirname(configFile), "authority-client-bypass-v1.json"); }
@@ -109,8 +123,60 @@ function describeBypass(state: BypassState): string {
   if (state.invalid) return `off; ${state.invalid}`;
   if (state.expired) return "off; the bypass window expired";
   if (!state.enabled) return "off; this machine shares the authority pool";
+  if (isAutomaticBypass(state)) return "on automatically because the main server stopped answering; this machine gates locally and rejoins the authority pool once the main server answers again";
   const expiry = state.expiresAtEpochMs ? ` until ${new Date(state.expiresAtEpochMs).toISOString()}` : " with no expiry";
   return `on${expiry}; this machine gates locally and does not share the authority pool`;
+}
+// Automatic bypass. On 2026-11-30 aviary could not reach the main server for 13 hours, and every
+// Claude request there waited the whole time. Now a process that sees the authority stay unreachable
+// writes the same bypass file with AUTO_BYPASS_REASON, which older gate versions and the lane
+// monitor already read as an ordinary bypass. Every authority-client process then probes the
+// authority's health and removes that file once every lane has answered for a sustained period.
+// The file carries an expiry that probes extend while the authority stays down, so a machine with no
+// live process to remove it rejoins the authority on its own. It never replaces or removes a bypass
+// the operator set, and an operator who turns bypass on or off takes over from it.
+export const AUTO_BYPASS_REASON = "automatic: main server unreachable";
+export function isAutomaticBypass(state: BypassState): boolean { return state.source === "file" && state.enabled && state.reason === AUTO_BYPASS_REASON; }
+export type AutoBypassOptions = {
+  file: string;
+  // One bounded health check per lane; true only for a valid answer from this authority.
+  probe: () => Promise<boolean>;
+  now?: () => number;
+  // Unreachable this long, over at least two failures with no answer between them, detaches. 0 turns detaching off.
+  afterMs?: number;
+  ttlMs?: number;
+  // Consecutive healthy probes needed to rejoin. On 2026-12-01 aviary's link came up for 5 to 10 s between outages.
+  healthyProbes?: number;
+  log?: (message: string) => void;
+};
+export function createAutoBypass(options: AutoBypassOptions) {
+  const now = options.now ?? Date.now; const afterMs = options.afterMs ?? AUTO_BYPASS_AFTER_MS; const ttlMs = options.ttlMs ?? AUTO_BYPASS_TTL_MS; const needed = options.healthyProbes ?? AUTO_RETURN_HEALTHY_PROBES; const log = options.log ?? (() => {});
+  let unreachableSince: number | undefined; let lastFailure = 0; let failures = 0; let healthy = 0; let lastProbe = 0; let probing = false;
+  const write = (since: number, at: number) => writeBypassState(options.file, { since, expiresAtEpochMs: at + ttlMs, reason: AUTO_BYPASS_REASON });
+  // Any answer from the authority resets the streak, so a lane restart or a wake from sleep, which
+  // costs a few seconds or one reset connection, never detaches the machine.
+  const observe = (reachable: boolean) => {
+    if (reachable) { unreachableSince = undefined; failures = 0; return; }
+    if (afterMs <= 0) return;
+    const at = now(); if (at - lastFailure > AUTO_BYPASS_MAX_GAP_MS) { unreachableSince = undefined; failures = 0; } lastFailure = at; unreachableSince ??= at; failures++;
+    if (failures < 2 || at - unreachableSince < afterMs) return;
+    unreachableSince = undefined; failures = 0;
+    try { if (readBypassState(options.file, at).enabled) return; write(at, at); healthy = 0; log("Claude permit gate: the main server stopped answering; this machine now gates Claude locally"); } catch {}
+  };
+  const tick = async () => {
+    if (probing) return; const state = readBypassState(options.file, now());
+    if (!isAutomaticBypass(state)) { healthy = 0; return; }
+    probing = true; let ok = false; try { ok = await options.probe(); } catch {} finally { probing = false; }
+    const at = now(); const current = readBypassState(options.file, at);
+    // The file may have changed during the probe; act only on the same automatic bypass.
+    if (!isAutomaticBypass(current) || current.since !== state.since) { healthy = 0; return; }
+    // Healthy probes must be consecutive in time too; a gap such as a sleep starts the count over.
+    if (at - lastProbe > AUTO_BYPASS_MAX_GAP_MS) healthy = 0; lastProbe = at;
+    if (ok) { healthy++; if (healthy < needed) return; healthy = 0; try { clearBypassState(options.file); log("Claude permit gate: the main server answers again; this machine shares the authority pool again"); } catch {} return; }
+    healthy = 0;
+    if (current.expiresAtEpochMs != null && current.expiresAtEpochMs - at < ttlMs / 2) { try { write(current.since!, at); } catch {} }
+  };
+  return { observe, tick };
 }
 // Turning bypass on must reach requests that are already waiting on the authority. Each Pi session
 // rereads the bypass file before a new request, but a request already queued or retrying against an
@@ -284,7 +350,7 @@ type AuthorityRequest = (request: { method: string; provider: string; port: numb
 type LedgerMutation = (mutation: (ledger: AuthorityLedger) => void | Promise<void>) => Promise<void>;
 // The client's own ledger is one file per session, so the session key picks the file.
 type SessionLedgerMutation = (sessionKey: string, mutation: (ledger: AuthorityLedger) => void) => Promise<void>;
-type AuthorityClientOptions = { request?: AuthorityRequest; token?: (reference: KeychainReference) => Promise<string>; readLedger?: () => Promise<AuthorityLedger>; writeLedger?: (ledger: AuthorityLedger) => Promise<void>; mutateLedger?: LedgerMutation; flushLedger?: (file: string) => void; sessionLedger?: boolean; sessionId?: string; wait?: (ms: number, signal?: AbortSignal) => Promise<void>; ticketAwait?: boolean; claimOnOffer?: boolean; awaitMs?: number; healthCacheMs?: number; reportTimeoutMs?: number };
+type AuthorityClientOptions = { request?: AuthorityRequest; token?: (reference: KeychainReference) => Promise<string>; readLedger?: () => Promise<AuthorityLedger>; writeLedger?: (ledger: AuthorityLedger) => Promise<void>; mutateLedger?: LedgerMutation; flushLedger?: (file: string) => void; sessionLedger?: boolean; sessionId?: string; wait?: (ms: number, signal?: AbortSignal) => Promise<void>; ticketAwait?: boolean; claimOnOffer?: boolean; awaitMs?: number; healthCacheMs?: number; reportTimeoutMs?: number; onReachability?: (reachable: boolean) => void };
 
 function configError(message: string): never { throw new Error(`Claude permit authority configuration is invalid: ${message}`); }
 function hasOnlyKeys(value: Record<string, any>, keys: readonly string[]) { return Object.keys(value).every((key) => keys.includes(key)); }
@@ -406,7 +472,11 @@ export async function pruneSessionLedgers(statePath: string, now = Date.now()): 
       try { if (now - fs.statSync(target).mtimeMs > limit) { fs.unlinkSync(target); removed++; } } finally { try { fs.rmdirSync(lock); } catch {} } } catch {} }
   return removed;
 }
-export function defaultAuthorityRequest(origin: string): AuthorityRequest { return async ({ method, port, pathname, body, authorization, signal, headers: extraHeaders }) => new Promise((resolve, reject) => { const base = new URL(origin); const payload = body === undefined ? undefined : JSON.stringify(body); const request = https.request({ protocol: "https:", hostname: base.hostname, servername: base.hostname, port, method, path: pathname, headers: { ...(extraHeaders ?? {}), accept: "application/json", authorization, "cache-control": "no-store", "content-type": "application/json", ...(payload === undefined ? {} : { "content-length": Buffer.byteLength(payload) }) } }, (response) => { let text = ""; response.setEncoding("utf8"); response.on("data", (chunk) => { text += chunk; if (Buffer.byteLength(text) > 65_536) request.destroy(new Error("authority response exceeds limit")); }); response.on("end", () => { let parsed: any = {}; try { parsed = text ? JSON.parse(text) : {}; } catch { reject(new Error("authority response is invalid")); return; } resolve({ status: response.statusCode ?? 0, body: parsed, headers: Object.fromEntries(Object.entries(response.headers).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])) }); }); }); request.on("error", reject); const abort = () => { reject(abortError()); request.destroy(); }; if (signal?.aborted) { abort(); return; } signal?.addEventListener("abort", abort, { once: true }); request.on("close", () => signal?.removeEventListener("abort", abort)); request.setTimeout(30_000, () => request.destroy(new Error("authority request timed out"))); if (payload !== undefined) request.write(payload); request.end(); }); }
+// A request has two deadlines. The connection, including DNS and the TLS handshake, must finish within
+// connectTimeoutMs; Node's socket timeout starts only after connecting, so a host the tailnet cannot route
+// to otherwise waits for the operating system's connect timeout. The whole request must finish within
+// totalTimeoutMs, which leaves room for the 20 s ticket await. Each missed deadline is an unanswered request.
+export function defaultAuthorityRequest(origin: string, { connectTimeoutMs = 10_000, totalTimeoutMs = 45_000 } = {}): AuthorityRequest { return async ({ method, port, pathname, body, authorization, signal, headers: extraHeaders }) => new Promise((resolve, reject) => { const base = new URL(origin); const payload = body === undefined ? undefined : JSON.stringify(body); const request = https.request({ protocol: "https:", hostname: base.hostname, servername: base.hostname, port, method, path: pathname, headers: { ...(extraHeaders ?? {}), accept: "application/json", authorization, "cache-control": "no-store", "content-type": "application/json", ...(payload === undefined ? {} : { "content-length": Buffer.byteLength(payload) }) } }, (response) => { let text = ""; response.setEncoding("utf8"); response.on("data", (chunk) => { text += chunk; if (Buffer.byteLength(text) > 65_536) request.destroy(new Error("authority response exceeds limit")); }); response.on("end", () => { let parsed: any = {}; try { parsed = text ? JSON.parse(text) : {}; } catch { reject(new Error("authority response is invalid")); return; } resolve({ status: response.statusCode ?? 0, body: parsed, headers: Object.fromEntries(Object.entries(response.headers).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])) }); }); }); request.on("error", reject); const abort = () => { reject(abortError()); request.destroy(); }; if (signal?.aborted) { abort(); return; } signal?.addEventListener("abort", abort, { once: true }); const connectTimer = setTimeout(() => request.destroy(new Error("authority connection timed out")), connectTimeoutMs); const totalTimer = setTimeout(() => request.destroy(new Error("authority request timed out")), totalTimeoutMs); request.on("socket", (socket) => { if (!socket.connecting && !(socket as any).pending) clearTimeout(connectTimer); else socket.once("secureConnect", () => clearTimeout(connectTimer)); }); request.on("close", () => { clearTimeout(connectTimer); clearTimeout(totalTimer); signal?.removeEventListener("abort", abort); }); request.setTimeout(30_000, () => request.destroy(new Error("authority request timed out"))); if (payload !== undefined) request.write(payload); request.end(); }); }
 // Every 503 is retried. A degraded lane answers a non-retryable 503 and then exits so launchd
 // restarts it within seconds; failing on that answer dropped a held permit with "request rejected".
 // The authority answers every refusal with "request rejected". A 401 means it no longer accepts this
@@ -451,7 +521,12 @@ function writeAcquireTrace(log: string, trace: AcquireTrace, provider: string, r
 }
 export type AuthorityPermit = { kind: "authority"; client: ReturnType<typeof createAuthorityClient>; record: UnresolvedTicket; renewTimer?: ReturnType<typeof setInterval>; warm?: boolean };
 export function createAuthorityClient(config: AuthorityClientConfig, options: AuthorityClientOptions = {}) {
-  const baseRequest = options.request ?? defaultAuthorityRequest(config.origin); const baseToken = options.token ?? keychainToken; const readLedger = options.readLedger ?? defaultLedgerReader(config.statePath); const writeLedger = options.writeLedger ?? defaultLedgerWriter(config.statePath);
+  // Every request outcome tells the automatic bypass whether the authority answered. No answer at all, or a proxy error
+  // without an authority body (Tailscale serve answers 502 when the lane behind it is down), counts as unreachable;
+  // any authority answer, including a refusal, counts as reachable. A cancelled request says nothing.
+  const rawRequest = options.request ?? defaultAuthorityRequest(config.origin); const onReachability = options.onReachability;
+  const baseRequest: AuthorityRequest = !onReachability ? rawRequest : async (input) => { let response: AuthorityResponse; try { response = await rawRequest(input); } catch (error) { if (!isAborted(input.signal) && (error as Error)?.name !== "AbortError") onReachability(false); throw error; } onReachability(!([502, 504].includes(response.status) && !isRecord(response.body?.error))); return response; };
+  const baseToken = options.token ?? keychainToken; const readLedger = options.readLedger ?? defaultLedgerReader(config.statePath); const writeLedger = options.writeLedger ?? defaultLedgerWriter(config.statePath);
   // Injected ledgers (tests) keep one whole ledger; the default is one file per session.
   const injected: LedgerMutation | undefined = options.mutateLedger ?? (options.readLedger || options.writeLedger ? async (mutation: (ledger: AuthorityLedger) => void | Promise<void>) => { const ledger = await readLedger(); await mutation(ledger); await writeLedger(ledger); } : (options.sessionLedger ?? SESSION_LEDGER) ? undefined : defaultLedgerMutator(config.statePath));
   const baseMutateLedger: SessionLedgerMutation = injected ? (_sessionKey, mutation) => injected(mutation) : sessionLedgerMutator(config.statePath, { flush: options.flushLedger, onWait: (ms) => spanTook(trace, "ledgerWait", ms) });
@@ -584,7 +659,10 @@ export function createAuthorityClient(config: AuthorityClientConfig, options: Au
   // and it never throws or touches the ledger. An overload never pauses the lane.
   const reportTimeoutMs = options.reportTimeoutMs ?? 5_000;
   const reportOverload = async (provider: string, model: string, source: "message" | "warm") => { try { const capabilities = healths.get(provider)?.value?.capabilities; if (!Array.isArray(capabilities) || !capabilities.includes("model-overloads") || !MODEL_ID.test(model)) return; const lane = config.lanes[provider as keyof AuthorityClientConfig["lanes"]]; const authorization = `Bearer ${await token(config.keychain.permitMutate)}`; await baseRequest({ method: "POST", provider, port: lane.port, pathname: "/v1/model-overloads", body: { schemaVersion: 1, installationId: config.installationId, provider, accountBindingId: lane.accountBindingId, model, source }, authorization, signal: AbortSignal.timeout(reportTimeoutMs) }); } catch {} };
-  return { abandon, acquire, renew, complete, cancel, health, prefetch, reportOverload };
+  // One health request per lane, bounded in time and never retried, for the automatic bypass to decide whether to rejoin.
+  // It is true only when every lane answers as this authority, so one lane that stays down keeps the machine local.
+  const probe = async (timeoutMs = AUTO_RETURN_PROBE_TIMEOUT_MS): Promise<boolean> => { const answers = await Promise.all(AUTHORITY_PROVIDERS.map(async (provider) => { try { return validAuthorityHealth(await send("GET", provider, "/v1/health", undefined, AbortSignal.timeout(timeoutMs)), config, provider); } catch { return false; } })); return answers.every(Boolean); };
+  return { abandon, acquire, renew, complete, cancel, health, prefetch, probe, reportOverload };
 }
 let authorityLifecycle: Promise<void> | undefined;
 let settleAuthorityLifecycle: (() => void) | undefined;
@@ -633,9 +711,11 @@ export default function (pi: ExtensionAPI) {
   if (DISABLED) return;
   const mode = resolveClientMode(); // Configuration is complete before the first hook is registered.
   const directory = path.dirname(fileURLToPath(import.meta.url));
-  const authorityClient = mode.mode === "authority-client" ? createAuthorityClient(mode) : undefined;
-  if (authorityClient && !readBypassState(bypassStatePath(process.env.CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG as string)).enabled) authorityClient.prefetch();
   const bypassFile = mode.mode === "authority-client" ? bypassStatePath(process.env.CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG as string) : undefined;
+  let autoBypass: ReturnType<typeof createAutoBypass> | undefined;
+  const authorityClient = mode.mode === "authority-client" ? createAuthorityClient(mode, { onReachability: (reachable) => autoBypass?.observe(reachable) }) : undefined;
+  if (authorityClient && bypassFile && !isAuthorityHost()) { const client = authorityClient; autoBypass = createAutoBypass({ file: bypassFile, probe: () => client.probe(), log: VERBOSE ? (message) => process.stderr.write(`${message}\n`) : undefined }); const returnTimer = setInterval(() => { void autoBypass!.tick(); }, AUTO_RETURN_PROBE_MS); returnTimer.unref?.(); }
+  if (authorityClient && !readBypassState(bypassStatePath(process.env.CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG as string)).enabled) authorityClient.prefetch();
   const bypassState = (): BypassState => bypassFile ? readBypassState(bypassFile) : { enabled: false, source: "none" };
   const detached = bypassFile ? () => bypassState().enabled : undefined;
   const localConfig = mode.mode === "local" ? parseProviderPorts(process.env.CLAUDE_PERMIT_GATE_PROVIDER_PORTS) : undefined;
