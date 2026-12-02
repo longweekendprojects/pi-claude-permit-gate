@@ -440,7 +440,9 @@ test("a client reports an overload only to a lane that offers it, and a slow or 
     const reported = session.reportOverload("anthropic-a", "claude-fable-5-2", "message");
     await session.complete(record);
     await session.complete(await session.acquire("anthropic-a", stopper(t)));
-    assert.equal(await reported, undefined, variant);
+    // AbortSignal.timeout does not hold the event loop open, so the hanging report needs a timer that does.
+    const keepAlive = setTimeout(() => {}, 1_000);
+    try { assert.equal(await reported, undefined, variant); } finally { clearTimeout(keepAlive); }
     if (variant === "absent") assert.equal(reports.length, 0);
     else assert.deepEqual(reports, [{ schemaVersion: 1, installationId: INSTALLATION, provider: "anthropic-a", accountBindingId: BINDING, model: "claude-fable-5-2", source: "message" }], variant);
   }
