@@ -249,6 +249,12 @@ const ensureClientJobs = () => {
   // The prober keeps idle lanes' allowance current; the syncer feeds shared readings to this machine.
   ensureProber();
   ensureAgent("com.longweekendprojects.claude-allowance-syncer", plist("com.longweekendprojects.claude-allowance-syncer", [NODE, path.join(REPO, "scripts/allowance-syncer.mjs")], { keepAlive: false, interval: 60 }));
+  // The watchdog turns automatic bypass on and off for the whole machine, whatever gate version each
+  // session loaded. The authority host never detaches: its lane jobs own the ports a bypass would use.
+  const watchdogLabel = "com.longweekendprojects.claude-authority-watchdog";
+  const authorityHost = Object.keys(LANES).some((provider) => fs.existsSync(path.join(AGENTS_DIR, `com.longweekendprojects.claude-permit-lane.${provider}.plist`)));
+  if (authorityHost) record(watchdogLabel, "ok", "authority host, skipped");
+  else ensureAgent(watchdogLabel, plist(watchdogLabel, [NODE, path.join(REPO, "scripts/authority-watchdog.mjs")], { keepAlive: "crash" }));
 };
 const report = () => {
   const width = Math.max(...results.map((r) => r.step.length));

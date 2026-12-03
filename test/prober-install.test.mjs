@@ -157,7 +157,7 @@ test("jobs-only prefers stable Node, preserves exporter settings, and leaves loc
       assert.equal(installed.status, 0, installed.stderr + installed.stdout);
       assert.equal(fs.existsSync(path.join(home, ".pi/agent/claude-permit-gate")), false);
       assert.equal(fs.existsSync(path.join(home, ".zshenv")), false);
-      for (const job of ["claude-allowance-prober", "claude-allowance-syncer", "claude-lane-sampler"]) {
+      for (const job of ["claude-allowance-prober", "claude-allowance-syncer", "claude-lane-sampler", "claude-authority-watchdog"]) {
         const contents = fs.readFileSync(path.join(agents, `com.longweekendprojects.${job}.plist`), "utf8");
         assert.ok(contents.includes(`<array>\n    <string>${node}</string>`), contents);
       }

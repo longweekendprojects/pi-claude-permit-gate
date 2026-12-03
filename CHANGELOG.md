@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.40 - 2026-12-02
+
+- Add a background watchdog that bypasses the main server for the whole machine. Automatic bypass in 0.4.39 ran only inside sessions started on 0.4.39 or later, so a long-running session on aviary waited ten minutes through a Tailscale outage. The watchdog needs no session and moves waiting requests in sessions on 0.4.37 or later. `bootstrap-client.mjs --jobs-only` installs it on client machines.
+
 ## 0.4.39 - 2026-12-02
 
 - Bypass the main server automatically. When the authority gives no answer for 20 seconds, the machine gates Claude on its own, and requests already waiting move over. It rejoins the authority after three healthy checks of all four lanes, 10 seconds apart. A bypass the operator set is never replaced or removed.
