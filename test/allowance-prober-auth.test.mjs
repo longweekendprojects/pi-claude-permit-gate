@@ -6,14 +6,19 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { createAllowanceAuth } from "../scripts/allowance-prober-auth.mjs";
+import { createAllowanceAuth, isSupportedPiVersion } from "../scripts/allowance-prober-auth.mjs";
 
 // Block any transport that a test did not explicitly mock, including during Pi module loading.
 globalThis.fetch = async () => { throw new Error("Network access is forbidden in OAuth tests"); };
 
-// CI installs this reviewed Pi release globally beside its Node binary. A missing runtime fails
-// these tests rather than turning the credential-race regression into a skipped check.
-const runtime = path.resolve(path.dirname(process.execPath), "../lib/node_modules/@earendil-works/pi-coding-agent");
+// CI installs the tested Pi release globally beside its Node binary; local macOS setups may keep
+// global npm packages under Homebrew's /opt/homebrew/lib even when Node lives in Cellar or mise.
+// A missing runtime fails these tests rather than turning the credential-race regression into a skip.
+const runtimeCandidates = [
+  path.resolve(path.dirname(process.execPath), "../lib/node_modules/@earendil-works/pi-coding-agent"),
+  "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent",
+];
+const runtime = runtimeCandidates.find((dir) => fs.existsSync(path.join(dir, "dist/core/auth-storage.js"))) ?? runtimeCandidates[0];
 const { AuthStorage } = await import(pathToFileURL(path.join(runtime, "dist/core/auth-storage.js")).href);
 const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
@@ -143,7 +148,7 @@ test("standalone prober finds Pi independently of Node and continues usage after
         }
         if (url === ${JSON.stringify(USAGE_URL)}) {
           assert.ok(["Bearer synthetic-a-new-access", "Bearer synthetic-c-new-access"].includes(options.headers.authorization));
-          return { ok: true, status: 200, json: async () => ({ five_hour: { utilization: 24, resets_at: null }, seven_day: { utilization: 50, resets_at: null } }) };
+          return { ok: true, status: 200, json: async () => ({ five_hour: { utilization: 24, resets_at: null }, seven_day: { utilization: 50, resets_at: null }, limits: [{ kind: "weekly_scoped", percent: 17, resets_at: null, scope: { model: { display_name: "Fable" } } }] }) };
         }
         throw new Error("Unexpected network request in test");
       };
@@ -154,8 +159,8 @@ test("standalone prober finds Pi independently of Node and continues usage after
       env: { ...process.env, HOME: home, TEST_FAKE_HOME: home, PI_CLI_PATH: cli, PATH: "", CLAUDE_PERMIT_GATE_BYPASS: "1" },
     });
     assert.equal(run.status, 0, `isolated prober exit: ${run.error?.code ?? run.stderr}`);
-    assert.match(run.stdout, /anthropic-a: usage 5h=24\.0% 7d=50\.0% -> local file/);
-    assert.match(run.stdout, /anthropic-c: usage 5h=24\.0% 7d=50\.0% -> local file/);
+    assert.match(run.stdout, /anthropic-a: usage 5h=24\.0% 7d=50\.0% fable=17\.0% -> local file/);
+    assert.match(run.stdout, /anthropic-c: usage 5h=24\.0% 7d=50\.0% fable=17\.0% -> local file/);
     assert.match(run.stdout, /anthropic-b: OAuth credential unavailable/);
     assert.match(run.stdout, /anthropic-d: OAuth credential resolution failed/);
     assert.doesNotMatch(run.stdout + run.stderr, /synthetic-.*(?:access|refresh|response)|invalid_grant/);
@@ -164,7 +169,10 @@ test("standalone prober finds Pi independently of Node and continues usage after
       "anthropic-b": { failedAtEpochMs: failures.lanes["anthropic-b"].failedAtEpochMs, reason: "OAuth credential unavailable" },
       "anthropic-d": { failedAtEpochMs: failures.lanes["anthropic-d"].failedAtEpochMs, reason: "OAuth credential resolution failed" },
     });
-    assert.equal(fs.existsSync(path.join(agentDir, "usage-windows/anthropic-a.json")), true);
+    const usageA = JSON.parse(fs.readFileSync(path.join(agentDir, "usage-windows/anthropic-a.json"), "utf8"));
+    const fableA = JSON.parse(fs.readFileSync(path.join(agentDir, "usage-windows/anthropic-a.fable.json"), "utf8"));
+    assert.equal(usageA.fable?.utilization, 0.17);
+    assert.equal(fableA.fable?.utilization, 0.17);
     assert.equal(fs.existsSync(path.join(agentDir, "usage-windows/anthropic-c.json")), true);
     assert.equal(fs.existsSync(path.join(agentDir, "usage-windows/anthropic-d.json")), false);
     const saved = JSON.parse(fs.readFileSync(authPath, "utf8"));
@@ -203,7 +211,7 @@ test("unavailable Pi fails loudly without changing sign-in failures or reading a
       import childProcess from "node:child_process";
       import { syncBuiltinESMExports } from "node:module";
       assert.equal(os.homedir(), process.env.TEST_FAKE_HOME);
-      const runtime = path.resolve(path.dirname(process.execPath), "../lib/node_modules/@earendil-works/pi-coding-agent");
+      const runtime = ${JSON.stringify(runtime)};
       const packages = new Set([path.join(runtime, "package.json"), path.join(runtime, "node_modules/@earendil-works/pi-ai/package.json")]);
       const authPath = path.join(os.homedir(), ".pi/agent/auth.json");
       const forbidden = (action) => { console.error("UNEXPECTED_AUTH_ACCESS: " + action); throw new Error("Auth access forbidden in test"); };
@@ -261,4 +269,13 @@ test("the prober discovers Pi through its mise shim without starting the CLI", (
     });
     assert.equal(run.status, 0, run.stderr);
   } finally { temp.cleanup(); }
+});
+
+test("supported Pi version check accepts stable 1.x releases without breaking on minor or patch upgrades", () => {
+  for (const version of ["0.87.1", "0.99.1", "0.99.2", "1.3.0", "1.5.2", "1.7.0", "1.9.1", "1.14.0", "1.99.3"]) {
+    assert.equal(isSupportedPiVersion(version), true, `expected ${version} to be supported`);
+  }
+  for (const version of ["0.88.0", "1.2.9", "1.9.1-beta.1", "2.0.0", "999.0.0-unreviewed", "", null, undefined]) {
+    assert.equal(isSupportedPiVersion(version), false, `expected ${String(version)} to be rejected`);
+  }
 });

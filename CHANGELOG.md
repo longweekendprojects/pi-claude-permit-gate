@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.41 - 2026-12-11
+
+- Accept any stable Pi 1.x release (>= 1.3.0) with a matching `pi-ai` package and verified locked `AuthStorage`/`createModels` contract in the allowance prober, so routine Pi upgrades no longer break allowance polling and Fable weekly windows.
+- Preserve unexpired Fable weekly readings in local usage files written by the allowance prober and allowance syncer, and log Fable percentages in authority-publish mode.
+
 ## 0.4.40 - 2026-12-02
 
 - Add a background watchdog that bypasses the main server for the whole machine. Automatic bypass in 0.4.39 ran only inside sessions started on 0.4.39 or later, so a long-running session on aviary waited ten minutes through a Tailscale outage. The watchdog needs no session and moves waiting requests in sessions on 0.4.37 or later. `bootstrap-client.mjs --jobs-only` installs it on client machines.

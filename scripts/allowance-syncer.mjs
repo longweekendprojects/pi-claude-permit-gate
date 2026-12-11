@@ -70,9 +70,10 @@ for (const provider of PROVIDERS) {
       continue;
     }
 
-    // Preserve the binding window the extension marks when the authority does not carry one.
+    // Preserve the binding window and unexpired Fable window the authority protocol does not carry.
     const representative = existing?.representative ?? (fiveHour && sevenDay ? (fiveHour.utilization >= sevenDay.utilization ? "five_hour" : "seven_day") : fiveHour ? "five_hour" : "seven_day");
-    const snapshot = { provider, ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}), representative, at: allowance.observedAtEpochMs };
+    const fable = existing?.fable && typeof existing.fable.reset === "number" && existing.fable.reset * 1000 > Date.now() ? existing.fable : undefined;
+    const snapshot = { provider, ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}), ...(fable ? { fable } : {}), representative, at: allowance.observedAtEpochMs };
 
     fs.mkdirSync(STORE_DIR, { recursive: true });
     const temporary = `${file}.tmp.${process.pid}`;

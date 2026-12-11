@@ -186,14 +186,14 @@ function writeFableUsage(provider, fable, observedAtEpochMs) {
   fs.renameSync(temporary, file);
 }
 
-function writeLocalUsage(provider, fiveHour, sevenDay, observedAtEpochMs) {
+function writeLocalUsage(provider, fiveHour, sevenDay, fable, observedAtEpochMs) {
   const file = path.join(STORE_DIR, `${provider.replace(/[^a-zA-Z0-9_.-]/g, "_")}.json`);
   let existing;
   try { existing = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   if (existing && typeof existing.at === "number" && existing.at >= observedAtEpochMs) return false;
   const windowFor = (w) => w ? { utilization: w.utilization, status: w.status, reset: w.resetEpochSeconds } : undefined;
   const representative = existing?.representative ?? (fiveHour && sevenDay ? (fiveHour.utilization >= sevenDay.utilization ? "five_hour" : "seven_day") : fiveHour ? "five_hour" : "seven_day");
-  const snapshot = { provider, ...(fiveHour ? { fiveHour: windowFor(fiveHour) } : {}), ...(sevenDay ? { sevenDay: windowFor(sevenDay) } : {}), representative, at: observedAtEpochMs };
+  const snapshot = { provider, ...(fiveHour ? { fiveHour: windowFor(fiveHour) } : {}), ...(sevenDay ? { sevenDay: windowFor(sevenDay) } : {}), ...(fable ? { fable: windowFor(fable) } : {}), representative, at: observedAtEpochMs };
   fs.mkdirSync(STORE_DIR, { recursive: true });
   const temporary = `${file}.tmp.${process.pid}`;
   fs.writeFileSync(temporary, JSON.stringify(snapshot));
@@ -245,7 +245,7 @@ for (const provider of PROVIDERS) {
     sequences[provider] = sequence;
     writeSequences();
     if (!publishesToAuthority) {
-      const written = writeLocalUsage(provider, fiveHour, sevenDay, Date.now());
+      const written = writeLocalUsage(provider, fiveHour, sevenDay, fable, Date.now());
       const asPercent = (window) => window ? `${(window.utilization * 100).toFixed(1)}%` : "-";
       const destination = written ? "local file" : "local file already newer";
       results.push(`${provider}: usage 5h=${asPercent(fiveHour)} 7d=${asPercent(sevenDay)}${fable ? ` fable=${asPercent(fable)}` : ""} -> ${destination}${isBypassed ? "" : " (no prober publish credential)"}`);
@@ -259,7 +259,7 @@ for (const provider of PROVIDERS) {
     });
     const body = await publish.json().catch(() => ({}));
     const asPercent = (window) => window ? `${(window.utilization * 100).toFixed(1)}%` : "-";
-    results.push(`${provider}: usage 5h=${asPercent(fiveHour)} 7d=${asPercent(sevenDay)} -> publish HTTP ${publish.status}${body?.error?.code ? ` (${body.error.code})` : ""}`);
+    results.push(`${provider}: usage 5h=${asPercent(fiveHour)} 7d=${asPercent(sevenDay)}${fable ? ` fable=${asPercent(fable)}` : ""} -> publish HTTP ${publish.status}${body?.error?.code ? ` (${body.error.code})` : ""}`);
   } catch {
     results.push(`${provider}: usage or publication request failed`);
   }
