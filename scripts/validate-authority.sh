@@ -77,7 +77,7 @@ const stringArray = (value, name) => {
 };
 const sameSet = (actual, expected) => actual.length === expected.length && actual.every((value) => expected.includes(value));
 const expectedSources = ["ruminaider", "operator-supplied-peer"];
-const expectedDestination = "ruminaider:8791-8794";
+const expectedDestination = "ruminaider:8791-8793";
 exactKeys(policy, ["hosts", "acls"], "policy");
 exactKeys(policy.hosts, ["ruminaider", "operator-supplied-peer"], "hosts");
 if (policy.hosts.ruminaider !== "100.103.181.53") fail("Ruminaider must use confirmed IP 100.103.181.53");
@@ -102,7 +102,7 @@ if (acl.action !== "accept") fail("authority ACL must accept the two approved so
 const sources = stringArray(acl.src, "authority ACL src");
 const destinations = stringArray(acl.dst, "authority ACL dst");
 if (!sameSet([...sources].sort(), expectedSources)) fail("authority ACL sources must be Ruminaider and the unresolved operator-supplied peer only");
-if (!sameSet(destinations, [expectedDestination])) fail("authority ACL destination must be Ruminaider TCP 8791-8794 only");
+if (!sameSet(destinations, [expectedDestination])) fail("authority ACL destination must be Ruminaider TCP 8791-8793 only");
 const allowed = new Set(sources);
 const matrix = [
   ["Ruminaider self", "ruminaider", true],
@@ -115,7 +115,7 @@ for (const [name, source, expected] of matrix) {
   const actual = allowed.has(source) && destinations.includes(expectedDestination);
   if (actual !== expected) fail(`policy matrix failed for ${name}`);
 }
-process.stdout.write("authority policy template is lintable: Ruminaider self and the unresolved operator-supplied peer reach only TCP 8791-8794; other same-user devices, members, and public paths are denied; no broader selector, client tag, or Funnel is present\n");
+process.stdout.write("authority policy template is lintable: Ruminaider self and the unresolved operator-supplied peer reach only TCP 8791-8793; other same-user devices, members, and public paths are denied; no broader selector, client tag, or Funnel is present\n");
 NODE
   exit 0
 fi
@@ -191,7 +191,7 @@ if (manifest.schemaVersion !== 1 || manifest.packageName !== "pi-claude-permit-g
 if (manifest.schemaSha256 !== hash(path.join(sourceRoot, "protocol/authority-v1.schema.json")) || manifest.schemaSha256 !== hash(path.join(releaseTree, "protocol/authority-v1.schema.json"))) fail("schema hash does not match manifest");
 if (!absolute(manifest.releasePath) || !manifest.releasePath.endsWith(`/${commit}`)) fail("release path is not immutable");
 if (!manifest.h1 || manifest.h1.release !== "v0.2.0" || manifest.h1.commit !== expectedH1Commit || manifest.h1.installedBuild !== manifest.h1.commit || manifest.h1.operatorVerified !== true) fail("H1 prerequisite evidence is invalid");
-const expected = [["anthropic-a", 8791], ["anthropic-b", 8792], ["anthropic-c", 8793], ["anthropic-d", 8794]];
+const expected = [["anthropic-a", 8791], ["anthropic-b", 8792], ["anthropic-c", 8793]];
 if (!Array.isArray(manifest.lanes) || manifest.lanes.length !== expected.length) fail("lane count is invalid");
 const forbidden = /authorization|bearer|token|secret|password|private[ _-]?key|keychain/i;
 for (const [index, [provider, port]] of expected.entries()) {
@@ -209,4 +209,4 @@ NODE
 
 for plist in "$OUTPUT_DIRECTORY"/LaunchAgents/com.longweekendprojects.claude-permit-lane.*.plist; do [ -f "$plist" ] || fail "no generated plists found"; /usr/bin/plutil -lint "$plist" >/dev/null || fail "plist lint failed"; done
 if grep -RInE 'authorization|bearer|token|secret|password|private[ _-]?key|keychain' "$OUTPUT_DIRECTORY/LaunchAgents" "$MANIFEST" >/dev/null; then fail "generated artifacts contain forbidden credential material"; fi
-printf '%s\n' 'authority artifacts are valid: four lintable, credential-free, immutable launchd definitions'
+printf '%s\n' 'authority artifacts are valid: three lintable, credential-free, immutable launchd definitions'

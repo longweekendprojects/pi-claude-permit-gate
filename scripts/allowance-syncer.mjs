@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"];
+const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c"];
 const CONFIG_FILE = path.join(os.homedir(), ".pi/agent/claude-permit-gate/authority-client.json");
 const STORE_DIR = path.join(os.homedir(), ".pi/agent/usage-windows");
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c anthropic-d)
+readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c)
 readonly UUID_PATTERN='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/validate-peer.sh --provider <anthropic-a|anthropic-b|anthropic-c|anthropic-d> --peer-command <absolute-readiness-command> [--expected-build <build-id>]
+Usage: scripts/validate-peer.sh --provider <anthropic-a|anthropic-b|anthropic-c> --peer-command <absolute-readiness-command> [--expected-build <build-id>]
 
 The peer command receives no arguments and must write one JSON object with exactly these fields:
 {"mode":"authority-client","buildId":"...","installationId":"uuid","keychainLookup":true,"localListeners":[]}
@@ -44,7 +44,7 @@ if [ -n "${CLAUDE_PERMIT_GATE_TEST_PEER_COMMAND:-}" ]; then
   PEER_COMMAND="$CLAUDE_PERMIT_GATE_TEST_PEER_COMMAND"
 fi
 
-valid_provider "$PROVIDER" || fail "an A-D provider is required"
+valid_provider "$PROVIDER" || fail "an A-C provider is required"
 [[ "$PEER_COMMAND" = /* ]] || fail "an absolute peer command is required"
 [ -z "$EXPECTED_BUILD" ] || valid_build "$EXPECTED_BUILD" || fail "expected build is invalid"
 

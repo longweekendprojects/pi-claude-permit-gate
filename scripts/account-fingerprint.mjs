@@ -7,7 +7,7 @@ const MAX_PROFILE_BYTES = 64 * 1024;
 const MAX_TOKEN_BYTES = 16 * 1024;
 const PROFILE_CHILD_TIMEOUT_MS = 20_000;
 const TERMINATION_GRACE_MS = 1_000;
-const PROVIDERS = new Set(["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"]);
+const PROVIDERS = new Set(["anthropic-a", "anthropic-b", "anthropic-c"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROFILE_KEYS = ["account", "application", "enabled_plugins", "organization"];
 
@@ -22,7 +22,7 @@ function usage() {
 
 function parseArguments(argv) {
   if (argv.length === 1 && argv[0] === "--help") return null;
-  if (argv.length !== 2 || argv[0] !== "--provider" || !PROVIDERS.has(argv[1])) throw new Error("a single A-D provider is required");
+  if (argv.length !== 2 || argv[0] !== "--provider" || !PROVIDERS.has(argv[1])) throw new Error("a single A-C provider is required");
   return argv[1];
 }
 

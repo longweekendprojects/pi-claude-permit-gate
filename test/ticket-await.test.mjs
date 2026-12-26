@@ -145,7 +145,7 @@ function transport(gate, { advertiseAwait = true, honourClaimHeader = true, awai
   };
   return { calls, request };
 }
-const config = (directory) => ({ mode: "authority-client", origin: "https://authority.example", expectedAuthorityId: AUTHORITY_ID, installationId: INSTALLATION, statePath: path.join(directory, "tickets.json"), keychain: { permitMutate: { service: "test", account: "permit" }, snapshotRead: { service: "test", account: "snapshot" }, allowancePublish: { service: "test", account: "allowance" } }, monitorSource: "authority", publisherEnabled: false, lanes: { "anthropic-a": { port: 8791, accountBindingId: BINDING }, "anthropic-b": { port: 8792, accountBindingId: uuid(12) }, "anthropic-c": { port: 8793, accountBindingId: uuid(13) }, "anthropic-d": { port: 8794, accountBindingId: uuid(14) } } });
+const config = (directory) => ({ mode: "authority-client", origin: "https://authority.example", expectedAuthorityId: AUTHORITY_ID, installationId: INSTALLATION, statePath: path.join(directory, "tickets.json"), keychain: { permitMutate: { service: "test", account: "permit" }, snapshotRead: { service: "test", account: "snapshot" }, allowancePublish: { service: "test", account: "allowance" } }, monitorSource: "authority", publisherEnabled: false, lanes: { "anthropic-a": { port: 8791, accountBindingId: BINDING }, "anthropic-b": { port: 8792, accountBindingId: uuid(12) }, "anthropic-c": { port: 8793, accountBindingId: uuid(13) } } });
 // A failed assertion must not leave an acquisition waiting forever and hold the test process open.
 const stopper = (t) => { const controller = new AbortController(); t.after(() => controller.abort()); return controller.signal; };
 function client(gate, link, session, options = {}) {

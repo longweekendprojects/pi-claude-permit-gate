@@ -6,10 +6,10 @@ BASE="$(mktemp -d /private/tmp/authority-installer-test.XXXXXX)"
 trap 'chmod -R u+w "$BASE" 2>/dev/null || true; rm -rf "$BASE"' EXIT
 H1="$(git -C "$ROOT" rev-parse 'v0.2.0^{commit}')"
 AUTHORITY=11111111-1111-4111-8111-111111111111
-BINDINGS=(22222222-2222-4222-8222-222222222222 33333333-3333-4333-8333-333333333333 44444444-4444-4444-8444-444444444444 55555555-5555-4555-8555-555555555555)
-PROVIDERS=(anthropic-a anthropic-b anthropic-c anthropic-d)
+BINDINGS=(22222222-2222-4222-8222-222222222222 33333333-3333-4333-8333-333333333333 44444444-4444-4444-8444-444444444444)
+PROVIDERS=(anthropic-a anthropic-b anthropic-c)
 label() { printf 'com.longweekendprojects.claude-permit-lane.%s' "$1"; }
-common=(--authority-id "$AUTHORITY" --account-binding-a "${BINDINGS[0]}" --account-binding-b "${BINDINGS[1]}" --account-binding-c "${BINDINGS[2]}" --account-binding-d "${BINDINGS[3]}" --offer-ttl-ms 15000 --renew-interval-ms 10000 --renew-deadline-ms 30000 --terminal-retention-ms 86400000 --h1-release v0.2.0 --h1-installed-build "$H1" --h1-verified)
+common=(--authority-id "$AUTHORITY" --account-binding-a "${BINDINGS[0]}" --account-binding-b "${BINDINGS[1]}" --account-binding-c "${BINDINGS[2]}" --offer-ttl-ms 15000 --renew-interval-ms 10000 --renew-deadline-ms 30000 --terminal-retention-ms 86400000 --h1-release v0.2.0 --h1-installed-build "$H1" --h1-verified)
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "expected failure: $*" >&2; exit 1; fi; }
 
 missing_home="$BASE/missing-home-output"
@@ -121,7 +121,7 @@ const timing = authorityTimingFromEnvironment({
   CLAUDE_PERMIT_GATE_RENEW_DEADLINE_MS: "15000",
   CLAUDE_PERMIT_GATE_TERMINAL_RETENTION_MS: "86400000",
 });
-for (const [provider, port] of [["anthropic-a", 8791], ["anthropic-b", 8792], ["anthropic-c", 8793], ["anthropic-d", 8794]]) {
+for (const [provider, port] of [["anthropic-a", 8791], ["anthropic-b", 8792], ["anthropic-c", 8793]]) {
   openAuthorityState({ statePath: path.join(home, "Library", "Application Support", "Claude Permit Authority", "lanes", `lane-${port}.json`), provider, port, authorityId, timing, minimumConcurrency: 1, maximumConcurrency: 2, currentConcurrency: 2, verifierGeneration: 1, allowTestPort: true, bootstrap: true });
 }
 NODE
@@ -141,7 +141,7 @@ for provider in "${PROVIDERS[@]}"; do
   prepare_live
   if CLAUDE_PERMIT_GATE_TEST_MODE=1 CLAUDE_PERMIT_GATE_TEST_LAUNCHCTL="$FAKE" CLAUDE_PERMIT_GATE_TEST_STATE="$LIVE_STATE" CLAUDE_PERMIT_GATE_TEST_FAIL_BOOTSTRAP="$(label "$provider")" "$ROOT/scripts/install-authority.sh" --home "$LIVE_HOME" "${common[@]}" >/dev/null 2>&1; then echo "expected bootstrap failure for $provider" >&2; exit 1; fi
   for restore in "${PROVIDERS[@]}"; do cmp "$special_output/LaunchAgents/$(label "$restore").plist" "$LIVE_HOME/Library/LaunchAgents/$(label "$restore").plist"; done
-  test -f "$LIVE_STATE/$(label anthropic-a)"; test ! -f "$LIVE_STATE/$(label anthropic-b)"; test -f "$LIVE_STATE/$(label anthropic-c)"; test ! -f "$LIVE_STATE/$(label anthropic-d)"
+  test -f "$LIVE_STATE/$(label anthropic-a)"; test ! -f "$LIVE_STATE/$(label anthropic-b)"; test -f "$LIVE_STATE/$(label anthropic-c)"; test ! -f "$LIVE_STATE/$(label)"
   test "$(cat "$LIVE_HOME/Library/Application Support/Claude Permit Authority/deployment-v1.json")" = old-record
   test ! -e "$LIVE_HOME/Library/Application Support/Claude Permit Authority/releases/$(git -C "$ROOT" rev-parse HEAD)"
 done

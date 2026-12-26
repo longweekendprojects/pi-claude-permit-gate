@@ -3,7 +3,7 @@
 //
 // Pi reconciles package files but not LaunchAgents. A working install also needs a per-machine client
 // configuration, three Keychain credentials, environment variables that survive a reboot for both
-// terminal- and GUI-launched processes, background jobs, and the absence of local A-D daemons that
+// terminal- and GUI-launched processes, background jobs, and the absence of local A-C daemons that
 // would double-spend account capacity. Those lived in operator memory, so every machine drifted.
 //
 // Run this after an installation or update that changes the package location. The prober-only
@@ -54,7 +54,6 @@ const LANES = {
   "anthropic-a": { port: 8791, accountBindingId: "6da67cea-ef88-4093-94b8-54b39c1b1ea2" },
   "anthropic-b": { port: 8792, accountBindingId: "49c0e5bf-478c-4752-ab23-89f7e8b64626" },
   "anthropic-c": { port: 8793, accountBindingId: "417c2d6d-edce-4811-bcb2-5567e6fbb683" },
-  "anthropic-d": { port: 8794, accountBindingId: "5f612820-7146-4757-abd0-3cbab41732ee" },
 };
 const SCOPES = [["permit:mutate", "claude-permit-authority-permit-mutate"], ["snapshot:read", "claude-permit-authority-snapshot-read"], ["allowance:publish", "claude-permit-authority-allowance-publish"]];
 
@@ -208,7 +207,7 @@ function checkProberCredential(config) {
   else record("prober publish credential", "ok", `optional; local readings only until allowance:publish is enrolled for installation ${config.proberInstallationId}`);
 }
 
-// A local daemon on an A-D port means this machine is scheduling permits by itself, which spends the
+// A local daemon on an A-C port means this machine is scheduling permits by itself, which spends the
 // shared account's capacity without the authority knowing. Only stop one that is provably idle.
 function stopLocalLaneDaemons() {
   const stopped = [];

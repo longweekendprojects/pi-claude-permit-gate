@@ -2,7 +2,7 @@
 
 **Status:** Normative implementation contract for shared authority protocol 2. The machine-readable companion is [`../protocol/authority-v1.schema.json`](../protocol/authority-v1.schema.json). This document and that schema are the only protocol owners. READMEs, monitor fixtures, and implementation tests must link to or validate them rather than restating DTOs.
 
-This contract defines the future shared authority for lanes A-D. It does not authorize deployment, Tailnet changes, Keychain writes, daemon replacement, or a second-Mac cutover.
+This contract defines the future shared authority for lanes A-C. It does not authorize deployment, Tailnet changes, Keychain writes, daemon replacement, or a second-Mac cutover.
 
 ## Scope and compatibility
 
@@ -13,7 +13,7 @@ This contract defines the future shared authority for lanes A-D. It does not aut
 - Bypass is the only exception, and it is a mode change rather than a fallback. A durable, owner-only toggle on one client detaches that machine from the authority and returns it to `clientMode=local` behavior on the same lane ports. The operator may set or clear it. The client sets it automatically only after the authority gives no answer for a sustained period (default 20 s over at least two requests), marks it with the reason `automatic: main server unreachable` and an expiry, and clears only that automatic toggle after every lane answers valid health on three consecutive checks. An automatic toggle never replaces or clears an operator toggle. A detached client performs no authority request, holds no lease, and is not counted in shared capacity; a lease it held when it detached is reclaimed by the authority's ordinary renewal deadline, as `uncertain` when the provider request cannot be fenced. Invalid, unreadable, or expired toggle state resolves to attached.
 - `monitorSource=local|authority` selects display truth. An authority source never reads loopback permit state or presents unaccepted local allowance as authority truth.
 
-Shared operation uses `clientMode=authority-client` on both Macs, including the authority host. The authority is one loopback daemon per lane on ports 8791 through 8794. This service schedules direct provider requests; it never proxies Anthropic traffic or centralizes OAuth credentials.
+Shared operation uses `clientMode=authority-client` on both Macs, including the authority host. The authority is one loopback daemon per lane on ports 8791 through 8793. This service schedules direct provider requests; it never proxies Anthropic traffic or centralizes OAuth credentials.
 
 ## Conformance
 
@@ -47,7 +47,8 @@ The origin is exactly `https://<dns-host>`: no credentials, port, path, query, o
 - schema version, mode, origin, expected authority UUID, and stable random installation UUID;
 - Keychain service/account references for the three scopes;
 - `monitorSource` and `publisherEnabled`; and
-- exact A-D provider entries with fixed authority ports and account-binding UUIDs.
+- required A-C provider entries with fixed ports and account-binding UUIDs;
+- an optional legacy `anthropic-d` entry with port `8794` and an account-binding UUID. Clients validate it but never use it.
 
 Environment and file origin, mode, and port mapping must agree. Invalid, incomplete, or mismatched configuration blocks hook registration. `authority-client` does not infer a local mode and never creates a local recovery path.
 
@@ -180,13 +181,13 @@ Offline administration refuses state mutation while `lsof` sees a listener or la
 
 ## Verifier store
 
-All four authorities read one owner-only (`0600`) verifier store:
+All three authorities read one owner-only (`0600`) verifier store:
 
 ```text
 ~/Library/Application Support/Claude Permit Authority/verifiers-v1.json
 ```
 
-The store conforms to `VerifierStoreV1`, has a monotonic generation, and contains verifier records only. Its 192-record ceiling permits two records for every 32-principal, three-scope installation pair during one predecessor/successor rotation overlap. Offline administration writes a complete temporary file, fsyncs it, atomically renames it, and fsyncs its directory. Every authenticated request reads and validates the current generation; every mutation rereads it immediately before durable commit. Unreadable, malformed, rolled-back, or generation-mismatched verifier state degrades and fails closed. Rotation permits bounded dual-verifier overlap. Revoking one installation never revokes another.
+The store conforms to `VerifierStoreV1`, has a monotonic generation, and contains verifier records only. Its 192-record ceiling permits two records for every 32-principal, three-scope installation pair during one predecessor/successor rotation overlap. Offline administration writes a complete temporary file, fsyncs it, atomically renames it, and fsyncs its directory. Every authenticated request reads and validates the current generation; every mutation rereads it immediately before durable commit. Unreadable, malformed, rolled-back, or generation-mismatched verifier state degrades and fails closed. Rotation permits bounded dual-verifier overlap. Revoking one installation never revokes another. The authority accepts legacy `anthropic-d` entries in stored allowlists, but they grant no access.
 
 ## Allowance publication and monitor truth
 

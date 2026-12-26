@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.42 - 2026-12-26
+
+- Remove retired Claude Account D (`anthropic-d`, port `8794`) from the permit client, authority scripts, prober, syncer, watchdog, and protocol schema; active Claude lanes are now A, B, and C.
+- Continue accepting legacy four-lane `authority-client.json` configs and verifier stores that still name `anthropic-d` without polling or enabling Lane D.
+
 ## 0.4.41 - 2026-12-11
 
 - Accept any stable Pi 1.x release (>= 1.3.0) with a matching `pi-ai` package and verified locked `AuthStorage`/`createModels` contract in the allowance prober, so routine Pi upgrades no longer break allowance polling and Fable weekly windows.

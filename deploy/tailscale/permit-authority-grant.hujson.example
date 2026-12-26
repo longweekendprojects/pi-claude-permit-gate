@@ -7,7 +7,7 @@
     {
       "action": "accept",
       "src": ["ruminaider", "albert-aviary-mac"],
-      "dst": ["ruminaider:8791-8794"]
+      "dst": ["ruminaider:8791-8793"]
     }
   ]
 }

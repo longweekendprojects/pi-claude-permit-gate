@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { AUTO_BYPASS_REASON, acquireAuthority, bypassStatePath, createAuthorityClient, createAutoBypass, defaultAuthorityRequest, isAuthorityHost, isAutomaticBypass, readBypassState, writeBypassState } from "../index.ts";
 
-const config = { mode: "authority-client", origin: "https://authority.example", expectedAuthorityId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", installationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", statePath: "/unused/authority-client-tickets-v1.json", keychain: { permitMutate: { service: "test", account: "permit" }, snapshotRead: { service: "test", account: "snapshot" }, allowancePublish: { service: "test", account: "allowance" } }, monitorSource: "authority", publisherEnabled: false, lanes: { "anthropic-a": { port: 8791, accountBindingId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }, "anthropic-b": { port: 8792, accountBindingId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }, "anthropic-c": { port: 8793, accountBindingId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }, "anthropic-d": { port: 8794, accountBindingId: "ffffffff-ffff-4fff-8fff-ffffffffffff" } } };
+const config = { mode: "authority-client", origin: "https://authority.example", expectedAuthorityId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", installationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", statePath: "/unused/authority-client-tickets-v1.json", keychain: { permitMutate: { service: "test", account: "permit" }, snapshotRead: { service: "test", account: "snapshot" }, allowancePublish: { service: "test", account: "allowance" } }, monitorSource: "authority", publisherEnabled: false, lanes: { "anthropic-a": { port: 8791, accountBindingId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }, "anthropic-b": { port: 8792, accountBindingId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }, "anthropic-c": { port: 8793, accountBindingId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" } } };
 const health = (provider) => ({ status: 200, body: { schemaVersion: 1, protocolVersion: 2, authorityId: config.expectedAuthorityId, instanceId: "33333333-3333-4333-8333-333333333333", provider, port: config.lanes[provider].port, stateSchemaVersion: 2, status: "ready" } });
 const providerFor = (port) => Object.keys(config.lanes).find((provider) => config.lanes[provider].port === port);
 const tempFile = async (t) => { const directory = await fs.mkdtemp(path.join(os.tmpdir(), "claude-auto-bypass-")); t.after(() => fs.rm(directory, { recursive: true, force: true })); return bypassStatePath(path.join(directory, "authority-client.json")); };
@@ -67,16 +67,16 @@ test("only a missing answer or a proxy error counts as unreachable, and rejoinin
   answer = (request) => health(providerFor(request.port));
   assert.equal(await client.probe(), true);
   // Tailscale serve answers 502 with no authority body when the lane behind it is down.
-  answer = (request) => request.port === 8794 ? { status: 502, body: {} } : health(providerFor(request.port));
+  answer = (request) => request.port === 8793 ? { status: 502, body: {} } : health(providerFor(request.port));
   assert.equal(await client.probe(), false);
   // A refusal is an answer from the authority.
-  answer = (request) => request.port === 8794 ? { status: 409, body: { schemaVersion: 1, error: { code: "stale_revision", message: "request rejected", retryable: false, retryAfterMs: null } } } : health(providerFor(request.port));
+  answer = (request) => request.port === 8793 ? { status: 409, body: { schemaVersion: 1, error: { code: "stale_revision", message: "request rejected", retryable: false, retryAfterMs: null } } } : health(providerFor(request.port));
   assert.equal(await client.probe(), false);
   // A probe that times out is a cancelled request, so it records nothing.
   answer = (request) => new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true }));
   const keepAlive = setTimeout(() => {}, 1_000); // AbortSignal.timeout does not hold the event loop open.
   try { assert.equal(await client.probe(20), false); } finally { clearTimeout(keepAlive); }
-  assert.deepEqual(outcomes, [true, true, true, true, true, true, true, false, true, true, true, true]);
+  assert.deepEqual(outcomes, [true, true, true, true, true, false, true, true, true]);
 });
 
 test("failures separated by a sleep do not detach, and healthy probes separated by a sleep do not rejoin", async (t) => {

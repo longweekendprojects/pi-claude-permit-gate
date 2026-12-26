@@ -9,7 +9,6 @@
 // It probes /v1/health on every lane without credentials. The lane answers 401 with its own JSON
 // error, which proves the lane is reachable; Tailscale serve answers 502 with no such body when the
 // lane behind it is down. Skipping the Keychain keeps the job working when it is installed over SSH.
-import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -68,9 +67,8 @@ async function main() {
   if (gate.isAuthorityHost()) { log("this Mac is the authority host; it never detaches, so the watchdog exits"); return; }
   const configFile = process.env.CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG || path.join(os.homedir(), ".pi/agent/claude-permit-gate/authority-client.json");
   let config;
-  try { config = JSON.parse(fs.readFileSync(configFile, "utf8")); } catch (error) { process.stderr.write(`${new Date().toISOString()} cannot read ${configFile}: ${error?.message ?? error}\n`); return; }
-  const ports = Object.values(config.lanes ?? {}).map((lane) => lane?.port).filter(Number.isInteger);
-  if (config.mode !== "authority-client" || typeof config.origin !== "string" || !ports.length) { process.stderr.write(`${new Date().toISOString()} ${configFile} is not an authority client configuration\n`); return; }
+  try { config = gate.authorityConfigFromFile(configFile); } catch (error) { process.stderr.write(`${new Date().toISOString()} cannot read ${configFile}: ${error?.message ?? error}\n`); return; }
+  const ports = Object.values(config.lanes).map((lane) => lane.port);
   const watchdog = createWatchdog({ gate, file: gate.bypassStatePath(configFile), origin: config.origin, ports, log });
   log(`watching ${config.origin} on ports ${ports.join(", ")}`);
   for (;;) { let delay = ATTACHED_PROBE_MS; try { delay = await watchdog.step(); } catch (error) { log(`probe round failed: ${error?.message ?? error}`); } await new Promise((resolve) => setTimeout(resolve, delay)); }

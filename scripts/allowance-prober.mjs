@@ -4,7 +4,7 @@
 // `anthropic-ratelimit-unified-5h/7d` headers only arrive on real completions, so a lane that
 // nobody is actively using goes stale and its menu shows nothing. Anthropic exposes the same
 // numbers through GET /api/oauth/usage, the endpoint Claude Code itself calls. That request runs
-// no inference and costs no tokens, so polling it keeps all four lanes current whether or not
+// no inference and costs no tokens, so polling it keeps all active lanes current whether or not
 // anyone is working on them.
 //
 // The endpoint rate limits aggressively without a claude-code User-Agent, so one is always sent.
@@ -29,7 +29,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createAllowanceAuth } from "./allowance-prober-auth.mjs";
 
-const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"];
+const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c"];
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const USER_AGENT = "claude-code/2.1.80";
 const AUTH_FILE = path.join(os.homedir(), ".pi/agent/auth.json");

@@ -5,7 +5,7 @@ import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"];
+const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c"];
 const LEGACY_REVIEWED_PI_VERSIONS = new Set(["0.87.1", "0.99.1", "0.99.2"]);
 const loadError = () => new Error("Pi OAuth resolver is unavailable");
 

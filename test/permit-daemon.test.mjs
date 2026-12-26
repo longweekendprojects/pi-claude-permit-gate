@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AuthorityError, authenticateAuthorityBearer, compactRetainedState, authorityVerifierFencePath, authorityVerifierPath, openAuthorityState, withAuthorityVerifierFence, writeAuthorityVerifierStore } from "../authority-state.mjs";
+import { AuthorityError, authenticateAuthorityBearer, compactRetainedState, authorityVerifierFencePath, authorityVerifierPath, openAuthorityState, readAuthorityVerifierStore, withAuthorityVerifierFence, writeAuthorityVerifierStore } from "../authority-state.mjs";
 import { acquirePermitResponse, classifyDaemonHealth, ensureDaemon } from "../index.ts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -527,7 +527,7 @@ test("authority authenticates reconnect-stable tickets and manages verifier gene
 
   const sharedHome = await fs.mkdtemp(path.join(os.tmpdir(), "pi-claude-permit-authentication-"));
   const sharedStateDirectory = path.join(sharedHome, "state");
-  const providers = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"];
+  const providers = ["anthropic-a", "anthropic-b", "anthropic-c"];
   const sharedPorts = await Promise.all(providers.map(() => unusedPort()));
   const laneBindings = new Map(providers.map((provider, index) => [provider, authorityUuid(8_000 + index)]));
   const installationOne = authorityUuid(810);
@@ -552,6 +552,16 @@ test("authority authenticates reconnect-stable tickets and manages verifier gene
   await enroll({ tokenId: "permit-two", secret: tokenTwo, installationId: installationTwo, scope: "permit:mutate", lanes: providers });
   await enroll({ tokenId: "permit-narrow", secret: tokenNarrow, installationId: installationThree, scope: "permit:mutate", lanes: ["anthropic-a"] });
   const verifierStore = authorityVerifierPath({ home: sharedHome });
+  // Simulate the existing on-disk store from before lane D was retired.
+  const legacyStore = JSON.parse(await fs.readFile(verifierStore, "utf8"));
+  for (const record of legacyStore.verifiers) record.laneAllowlist.push("anthropic-d");
+  const retiredPrincipal = authorityPrincipal(813, { providers: ["anthropic-d"] });
+  legacyStore.verifiers.push(authorityVerifierRecord(retiredPrincipal, "permit:mutate"));
+  await fs.writeFile(verifierStore, JSON.stringify(legacyStore));
+  const verifiedStore = readAuthorityVerifierStore(verifierStore);
+  assert.deepEqual(authenticateAuthorityBearer(bearer("permit-one", tokenOne), verifiedStore).providers, providers);
+  assert.throws(() => authenticateAuthorityBearer(bearer("permit-one", tokenOne), verifiedStore, { provider: "anthropic-d" }), { code: "forbidden_lane" });
+  assert.throws(() => authenticateAuthorityBearer(authorityHeaders(retiredPrincipal).authorization, verifiedStore, { provider: "anthropic-a" }), { code: "forbidden_lane" });
   for (const [index, provider] of providers.entries()) {
     const result = await runAuthorityAdmin(sharedHome, ["bootstrap", "--provider", provider, "--port", String(sharedPorts[index]), "--state-dir", sharedStateDirectory]);
     assert.deepEqual({ code: result.code, signal: result.signal }, { code: 0, signal: null });
@@ -629,8 +639,10 @@ test("authority authenticates reconnect-stable tickets and manages verifier gene
   const rolledBack = await request(sharedPorts[2], "GET", "/v1/health", undefined, { authorization: bearer("permit-two", tokenTwo) });
   assert.equal(rolledBack.status, 503); assert.equal(rolledBack.body.error.code, "verifier_unavailable");
   await fs.writeFile(verifierStore, storeAfterRotation, { mode: 0o600 }); await fs.chmod(verifierStore, 0o600);
+  await stopChild(sharedDaemons[2]);
+  sharedDaemons[2] = await startSharedAuthority(sharedHome, sharedStateDirectory, providers[2], sharedPorts[2], laneBindings.get(providers[2]), bearer("permit-two", tokenTwo));
   await fs.chmod(verifierStore, 0o644);
-  const unreadable = await request(sharedPorts[3], "GET", "/v1/health", undefined, { authorization: bearer("permit-two", tokenTwo) });
+  const unreadable = await request(sharedPorts[2], "GET", "/v1/health", undefined, { authorization: bearer("permit-two", tokenTwo) });
   assert.equal(unreadable.status, 503); assert.equal(unreadable.body.error.code, "verifier_unavailable");
   await fs.chmod(verifierStore, 0o600);
   await fs.writeFile(verifierStore, "{broken", { mode: 0o600 }); await fs.chmod(verifierStore, 0o600);

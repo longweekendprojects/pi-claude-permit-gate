@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Live cutover for the Ruminaider authority. Stops the four local A-D daemons only while they
-# are provably idle, bootstraps lane state offline, installs the four immutable LaunchAgents,
+# Live cutover for the Ruminaider authority. Stops the three local A-C daemons only while they
+# are provably idle, bootstraps lane state offline, installs the three immutable LaunchAgents,
 # and adds private Tailscale Serve listeners one lane at a time. Existing Funnel routes on 8443
-# and 10000 are never touched: this script only ever adds 8791-8794.
+# and 10000 are never touched: this script only ever adds 8791-8793.
 #
 # Run detached. Lane A (8791) carries the Pi session that usually drives this work, so the
 # session dies partway through and the script must outlive it.
 set -uo pipefail
 
-readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c anthropic-d)
-readonly PORTS=(8791 8792 8793 8794)
-readonly BINDINGS=(6da67cea-ef88-4093-94b8-54b39c1b1ea2 49c0e5bf-478c-4752-ab23-89f7e8b64626 417c2d6d-edce-4811-bcb2-5567e6fbb683 5f612820-7146-4757-abd0-3cbab41732ee)
+readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c)
+readonly PORTS=(8791 8792 8793)
+readonly BINDINGS=(6da67cea-ef88-4093-94b8-54b39c1b1ea2 49c0e5bf-478c-4752-ab23-89f7e8b64626 417c2d6d-edce-4811-bcb2-5567e6fbb683)
 readonly AUTHORITY_ID=ce298942-e550-44f2-8566-b45ea813d01c
 readonly H1_COMMIT=7f3ce003252d272b6ce1f51033b4255c2bb4379f
 readonly REPO=/Users/albertgwo/Repositories/pi-claude-permit-gate
@@ -48,7 +48,7 @@ for index in "${!PORTS[@]}"; do
     [ "$sample" = 1 ] && sleep 2
   done
 done
-say "all four lanes idle twice"
+say "all three lanes idle twice"
 
 # 2. Stop the local daemons. Each lane must free its port before bootstrap can reserve it.
 for port in "${PORTS[@]}"; do
@@ -85,14 +85,14 @@ for index in "${!PROVIDERS[@]}"; do
   fi
 done
 
-# 4. Install the four immutable LaunchAgents.
+# 4. Install the three immutable LaunchAgents.
 if "$REPO/scripts/install-authority.sh" \
   --authority-id "$AUTHORITY_ID" \
   --account-binding-a "${BINDINGS[0]}" --account-binding-b "${BINDINGS[1]}" \
-  --account-binding-c "${BINDINGS[2]}" --account-binding-d "${BINDINGS[3]}" \
+  --account-binding-c "${BINDINGS[2]}" \
   --offer-ttl-ms 15000 --renew-interval-ms 30000 --renew-deadline-ms 120000 \
   --terminal-retention-ms 86400000 --h1-release v0.2.0 --h1-installed-build "$H1_COMMIT" --h1-verified; then
-  say "installed four LaunchAgents"
+  say "installed three LaunchAgents"
 else
   say "ABORT: installation failed"
   exit 1

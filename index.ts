@@ -13,8 +13,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_HOST, localAuthorization } from "./local-request-auth.mjs";
 
-const DEFAULT_PORTS: Record<string, number> = { anthropic: 8790, "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793, "anthropic-d": 8794 };
-const AUTHORITY_PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"] as const;
+const DEFAULT_PORTS: Record<string, number> = { anthropic: 8790, "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793 };
+const AUTHORITY_PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c"] as const;
+const RETIRED_PROVIDER = "anthropic-d";
+const RETIRED_PORT = 8794;
 const DISABLED = process.env.CLAUDE_PERMIT_GATE_DISABLE === "1" || process.env.ANTHROPIC_PERMIT_GATE_DISABLE === "1";
 const VERBOSE = process.env.CLAUDE_PERMIT_GATE_VERBOSE === "1" || process.env.ANTHROPIC_PERMIT_GATE_VERBOSE === "1";
 const RETRY_MS = positiveEnvInt("CLAUDE_PERMIT_GATE_ACQUIRE_RETRY_MS", "ANTHROPIC_PERMIT_GATE_ACQUIRE_RETRY_MS", 500, 10);
@@ -262,7 +264,7 @@ function postJson<T = any>(port: number, pathname: string, body: any, timeoutMs 
     req.on("timeout", () => req.destroy(new Error("permit acquire timed out"))); req.on("close", () => signal?.removeEventListener("abort", abort)); req.end(payload);
   });
 }
-function laneForProvider(provider: string): string | undefined { return provider.match(/^anthropic-([a-d])$/)?.[1]; }
+function laneForProvider(provider: string): string | undefined { return provider.match(/^anthropic-([a-c])$/)?.[1]; }
 function daemonEnv(port: number, provider: string): NodeJS.ProcessEnv {
   const lane = laneForProvider(provider)?.toUpperCase(); const laneValue = (suffix: string) => lane ? process.env[`CLAUDE_LANE_${lane}_${suffix}`] : undefined;
   return { ...process.env, CLAUDE_PERMIT_GATE_PORT: String(port), CLAUDE_PERMIT_GATE_PROVIDER: provider, CLAUDE_PERMIT_GATE_MAX: laneValue("MAX") ?? process.env.CLAUDE_PERMIT_GATE_MAX ?? process.env.ANTHROPIC_PERMIT_GATE_MAX ?? "2", CLAUDE_PERMIT_GATE_START: laneValue("START") ?? process.env.CLAUDE_PERMIT_GATE_START ?? process.env.ANTHROPIC_PERMIT_GATE_START ?? "2", CLAUDE_PERMIT_GATE_MIN: laneValue("MIN") ?? process.env.CLAUDE_PERMIT_GATE_MIN ?? process.env.ANTHROPIC_PERMIT_GATE_MIN ?? "1", CLAUDE_PERMIT_GATE_COOLDOWN_MS: laneValue("COOLDOWN_MS") ?? process.env.CLAUDE_PERMIT_GATE_COOLDOWN_MS ?? process.env.ANTHROPIC_PERMIT_GATE_COOLDOWN_MS ?? "20000", CLAUDE_PERMIT_GATE_MAX_COOLDOWN_MS: laneValue("MAX_COOLDOWN_MS") ?? process.env.CLAUDE_PERMIT_GATE_MAX_COOLDOWN_MS ?? process.env.ANTHROPIC_PERMIT_GATE_MAX_COOLDOWN_MS ?? "60000", CLAUDE_PERMIT_GATE_INCREASE_AFTER_MS: laneValue("INCREASE_AFTER_MS") ?? process.env.CLAUDE_PERMIT_GATE_INCREASE_AFTER_MS ?? process.env.ANTHROPIC_PERMIT_GATE_INCREASE_AFTER_MS ?? "120000", CLAUDE_PERMIT_GATE_PERMIT_TTL_MS: laneValue("PERMIT_TTL_MS") ?? process.env.CLAUDE_PERMIT_GATE_PERMIT_TTL_MS ?? process.env.ANTHROPIC_PERMIT_GATE_PERMIT_TTL_MS ?? "300000" };
@@ -356,7 +358,7 @@ function configError(message: string): never { throw new Error(`Claude permit au
 function hasOnlyKeys(value: Record<string, any>, keys: readonly string[]) { return Object.keys(value).every((key) => keys.includes(key)); }
 function validReference(value: unknown): value is KeychainReference { return isRecord(value) && hasOnlyKeys(value, ["service", "account"]) && typeof value.service === "string" && /^[ -~]{1,64}$/.test(value.service) && typeof value.account === "string" && /^[ -~]{1,64}$/.test(value.account); }
 function validOrigin(value: unknown): value is string { if (typeof value !== "string") return false; try { const parsed = new URL(value); const host = parsed.hostname; const dnsHost = host.includes(".") && !/^\d+\.\d+\.\d+\.\d+$/.test(host) && host.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)); return parsed.protocol === "https:" && parsed.username === "" && parsed.password === "" && parsed.port === "" && parsed.search === "" && parsed.hash === "" && dnsHost && value === `https://${host}`; } catch { return false; } }
-function authorityConfigFromFile(file: string): Omit<AuthorityClientConfig, "statePath"> {
+export function authorityConfigFromFile(file: string): Omit<AuthorityClientConfig, "statePath"> {
   let stat: fs.Stats; let raw: string; try { stat = fs.statSync(file); raw = fs.readFileSync(file, "utf8"); } catch { configError("configuration cannot be read"); }
   if (!stat!.isFile() || (stat!.mode & 0o077) !== 0) configError("configuration must be an owner-only regular file");
   let parsed: unknown; try { parsed = JSON.parse(raw!); } catch { configError("configuration is not JSON"); }
@@ -364,17 +366,28 @@ function authorityConfigFromFile(file: string): Omit<AuthorityClientConfig, "sta
   // never publishes under it and so never reads it, but an unrecognised key fails the whole
   // configuration, which takes every Pi session and every monitor lane down with it.
   if (!isRecord(parsed) || !hasOnlyKeys(parsed, ["schemaVersion", "mode", "origin", "expectedAuthorityId", "installationId", "proberInstallationId", "keychain", "monitorSource", "publisherEnabled", "lanes"])) configError("configuration fields are invalid");
-  if (parsed.schemaVersion !== 1 || parsed.mode !== "authority-client" || !validOrigin(parsed.origin) || !isUuid(parsed.expectedAuthorityId) || !isUuid(parsed.installationId) || (parsed.proberInstallationId !== undefined && !isUuid(parsed.proberInstallationId)) || !isRecord(parsed.keychain) || !hasOnlyKeys(parsed.keychain, ["permitMutate", "snapshotRead", "allowancePublish"]) || !validReference(parsed.keychain.permitMutate) || !validReference(parsed.keychain.snapshotRead) || !validReference(parsed.keychain.allowancePublish) || !["local", "authority"].includes(String(parsed.monitorSource)) || typeof parsed.publisherEnabled !== "boolean" || !isRecord(parsed.lanes) || !hasOnlyKeys(parsed.lanes, AUTHORITY_PROVIDERS)) configError("configuration fields are invalid");
+  if (parsed.schemaVersion !== 1 || parsed.mode !== "authority-client" || !validOrigin(parsed.origin) || !isUuid(parsed.expectedAuthorityId) || !isUuid(parsed.installationId) || (parsed.proberInstallationId !== undefined && !isUuid(parsed.proberInstallationId)) || !isRecord(parsed.keychain) || !hasOnlyKeys(parsed.keychain, ["permitMutate", "snapshotRead", "allowancePublish"]) || !validReference(parsed.keychain.permitMutate) || !validReference(parsed.keychain.snapshotRead) || !validReference(parsed.keychain.allowancePublish) || !["local", "authority"].includes(String(parsed.monitorSource)) || typeof parsed.publisherEnabled !== "boolean" || !isRecord(parsed.lanes) || !hasOnlyKeys(parsed.lanes, [...AUTHORITY_PROVIDERS, RETIRED_PROVIDER])) configError("configuration fields are invalid");
+  const readLane = (provider: string, port: number): AuthorityLane => {
+    const lane = parsed.lanes[provider];
+    if (!isRecord(lane) || !hasOnlyKeys(lane, ["port", "accountBindingId"]) || lane.port !== port || !isUuid(lane.accountBindingId)) configError(`lane ${provider} is invalid`);
+    return { port: lane.port, accountBindingId: lane.accountBindingId };
+  };
+  if (Object.hasOwn(parsed.lanes, RETIRED_PROVIDER)) readLane(RETIRED_PROVIDER, RETIRED_PORT);
   const lanes = {} as AuthorityClientConfig["lanes"];
-  for (const [index, provider] of AUTHORITY_PROVIDERS.entries()) { const lane = parsed.lanes[provider]; if (!isRecord(lane) || !hasOnlyKeys(lane, ["port", "accountBindingId"]) || lane.port !== 8791 + index || !isUuid(lane.accountBindingId)) configError(`lane ${provider} is invalid`); lanes[provider] = { port: lane.port, accountBindingId: lane.accountBindingId }; }
+  for (const provider of AUTHORITY_PROVIDERS) lanes[provider] = readLane(provider, DEFAULT_PORTS[provider]);
   return { mode: "authority-client", origin: parsed.origin, expectedAuthorityId: parsed.expectedAuthorityId, installationId: parsed.installationId, keychain: parsed.keychain as AuthorityClientConfig["keychain"], monitorSource: parsed.monitorSource as "local" | "authority", publisherEnabled: parsed.publisherEnabled, lanes };
 }
-// Preserve the authority's existing comparison with its four fixed lanes. Its routing never uses this map.
+// The authority compares this override with the fixed active lanes. It never routes using this map.
 function authorityPortOverrides(value: string): Record<string, number> {
   if (!value) return { ...DEFAULT_PORTS };
   const parsed: Record<string, number> = {};
   for (const entry of value.split(",")) {
-    const [provider, rawPort] = entry.split(":").map((part) => part.trim());
+    const parts = entry.split(":").map((part) => part.trim());
+    const [provider, rawPort] = parts;
+    if (provider === RETIRED_PROVIDER) {
+      if (parts.length !== 2 || rawPort !== String(RETIRED_PORT)) configError("environment and configuration ports differ");
+      continue;
+    }
     const port = Number.parseInt(rawPort || "", 10);
     if (provider && Number.isInteger(port) && port > 0 && port < 65536) parsed[provider] = port;
   }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c anthropic-d)
-readonly PORTS=(8791 8792 8793 8794)
+readonly PROVIDERS=(anthropic-a anthropic-b anthropic-c)
+readonly PORTS=(8791 8792 8793)
 readonly LABEL_PREFIX="com.longweekendprojects.claude-permit-lane"
 readonly UUID_PATTERN='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
@@ -11,12 +11,12 @@ usage() {
 Usage:
   scripts/install-authority.sh --dry-run --home <temporary-home> --output <temporary-output> \
     --authority-id <uuid> --account-binding-a <uuid> --account-binding-b <uuid> \
-    --account-binding-c <uuid> --account-binding-d <uuid> \
+    --account-binding-c <uuid> \
     --offer-ttl-ms <ms> --renew-interval-ms <ms> --renew-deadline-ms <ms> \
     --terminal-retention-ms <ms> --h1-release v0.2.0 --h1-installed-build <commit> --h1-verified
 
 A dry run requires explicit --home and --output. It writes only below --output. Live installation
-stages an immutable commit release and atomically applies four user LaunchAgents with recovery.
+stages an immutable commit release and atomically applies three user LaunchAgents with recovery.
 USAGE
 }
 
@@ -40,7 +40,7 @@ OUTPUT_DIRECTORY=""
 OUTPUT_EXPLICIT=0
 RELEASE_ROOT=""
 AUTHORITY_ID=""
-ACCOUNT_BINDINGS=("" "" "" "")
+ACCOUNT_BINDINGS=("" "" "")
 OFFER_TTL_MS=""
 RENEW_INTERVAL_MS=""
 RENEW_DEADLINE_MS=""
@@ -70,13 +70,12 @@ while [ "$#" -gt 0 ]; do
         --rollback-lane) ROLLBACK_LANE="$value" ;;
       esac
       ;;
-    --account-binding-a|--account-binding-b|--account-binding-c|--account-binding-d)
+    --account-binding-a|--account-binding-b|--account-binding-c)
       require_value "$@"; option="$1"; value="$2"; shift 2
       case "$option" in
         --account-binding-a) ACCOUNT_BINDINGS[0]="$value" ;;
         --account-binding-b) ACCOUNT_BINDINGS[1]="$value" ;;
         --account-binding-c) ACCOUNT_BINDINGS[2]="$value" ;;
-        --account-binding-d) ACCOUNT_BINDINGS[3]="$value" ;;
       esac
       ;;
     --h1-verified) H1_VERIFIED=1; shift ;;
@@ -247,7 +246,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 const [manifestPath, commit, buildId, packageVersion, schemaSha256, h1Release, h1Commit, releasePath, plistDirectory, stateDirectory, logDirectory, ...providers] = process.argv.slice(2);
-const ports = [8791, 8792, 8793, 8794];
+const ports = [8791, 8792, 8793];
 const prefix = "com.longweekendprojects.claude-permit-lane";
 const lanes = providers.map((provider, index) => { const label = `${prefix}.${provider}`; const plistPath = path.join(plistDirectory, `${label}.plist`); return { provider, port: ports[index], label, plistPath, plistSha256: crypto.createHash("sha256").update(fs.readFileSync(plistPath)).digest("hex"), statePath: path.join(stateDirectory, `lane-${ports[index]}.json`), outLogPath: path.join(logDirectory, `${provider}.out.log`), errLogPath: path.join(logDirectory, `${provider}.err.log`) }; });
 fs.writeFileSync(manifestPath, `${JSON.stringify({ schemaVersion: 1, packageName: "pi-claude-permit-gate", packageVersion, commit, buildId, schemaSha256, h1: { release: h1Release, commit: h1Commit, installedBuild: h1Commit, operatorVerified: true }, releasePath, lanes }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
@@ -291,18 +290,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
   mv "$STAGE_DIRECTORY/authority-artifacts-v1.json" "$FINAL_MANIFEST"; published_manifest=1
   "$SOURCE_ROOT/scripts/validate-authority.sh" --artifacts-only --output "$OUTPUT_DIRECTORY" --source-root "$SOURCE_ROOT"
   succeeded=1
-  printf '%s\n' "dry-run staged four authority LaunchAgents at $OUTPUT_DIRECTORY"
+  printf '%s\n' "dry-run staged three authority LaunchAgents at $OUTPUT_DIRECTORY"
   exit 0
 fi
 
 # Live work is preflighted before any job mutation. It is intentionally not exercised by this task.
 require_bootstrapped_states() {
-  node --input-type=module - "$STATE_DIRECTORY" "$AUTHORITY_ID" "${PROVIDERS[@]}" "${PORTS[@]}" <<'NODE'
+  node --input-type=module - "$STATE_DIRECTORY" "$AUTHORITY_ID" "${#PROVIDERS[@]}" "${PROVIDERS[@]}" "${PORTS[@]}" <<'NODE'
 import fs from "node:fs";
 import path from "node:path";
-const [stateDirectory, authorityId, ...values] = process.argv.slice(2);
-const providers = values.slice(0, 4);
-const ports = values.slice(4).map(Number);
+const [stateDirectory, authorityId, laneCount, ...values] = process.argv.slice(2);
+const providers = values.slice(0, Number(laneCount));
+const ports = values.slice(Number(laneCount)).map(Number);
 for (const [index, provider] of providers.entries()) {
   const file = path.join(stateDirectory, `lane-${ports[index]}.json`);
   let stat;
@@ -372,4 +371,4 @@ cp -p "$STAGE_DIRECTORY/deployment-v1.json" "$DEPLOYMENT_RECORD"
 attempt_active=0
 trap - EXIT
 rm -rf "$STAGE_DIRECTORY"
-printf '%s\n' "installed four authority jobs from immutable commit $COMMIT"
+printf '%s\n' "installed three authority jobs from immutable commit $COMMIT"

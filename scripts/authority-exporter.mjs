@@ -21,7 +21,7 @@ const PORT = Number(process.env.CLAUDE_AUTHORITY_EXPORTER_PORT ?? 9713);
 // Defaults to loopback. A second machine binds its tailnet address so the Netdata instance on the
 // authority host can scrape its client-side metrics; tailnet traffic is already WireGuard-encrypted.
 const HOST = process.env.CLAUDE_AUTHORITY_EXPORTER_HOST ?? "127.0.0.1";
-const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c", "anthropic-d"];
+const PROVIDERS = ["anthropic-a", "anthropic-b", "anthropic-c"];
 const CONFIG_FILE = path.join(os.homedir(), ".pi/agent/claude-permit-gate/authority-client.json");
 
 const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));

@@ -14,7 +14,6 @@
   "lanes": {
     "anthropic-a": { "port": 8791, "accountBindingId": "44444444-4444-4444-8444-444444444441" },
     "anthropic-b": { "port": 8792, "accountBindingId": "44444444-4444-4444-8444-444444444442" },
-    "anthropic-c": { "port": 8793, "accountBindingId": "44444444-4444-4444-8444-444444444443" },
-    "anthropic-d": { "port": 8794, "accountBindingId": "44444444-4444-4444-8444-444444444444" }
+    "anthropic-c": { "port": 8793, "accountBindingId": "44444444-4444-4444-8444-444444444443" }
   }
 }

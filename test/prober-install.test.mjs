@@ -42,7 +42,7 @@ test("authority-client session warns about a prober still pointing at another pa
     const configPath = path.join(home, "authority-client.json");
     const id = "00000000-0000-4000-8000-000000000001";
     const keychain = { service: "test", account: "test" };
-    const lanes = Object.fromEntries(["a", "b", "c", "d"].map((letter, index) => [
+    const lanes = Object.fromEntries(["a", "b", "c"].map((letter, index) => [
       `anthropic-${letter}`, { port: 8791 + index, accountBindingId: id },
     ]));
     fs.writeFileSync(configPath, JSON.stringify({ schemaVersion: 1, mode: "authority-client", origin: "https://example.test", expectedAuthorityId: id, installationId: id, keychain: { permitMutate: keychain, snapshotRead: keychain, allowancePublish: keychain }, monitorSource: "authority", publisherEnabled: true, lanes }), { mode: 0o600 });

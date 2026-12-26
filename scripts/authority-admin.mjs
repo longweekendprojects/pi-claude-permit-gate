@@ -9,7 +9,7 @@ import path from "node:path";
 import process from "node:process";
 import { AuthorityError, authorityStatePath, authorityTimingFromEnvironment, authorityVerifierPath, openAuthorityState, readAuthorityVerifierStore, readAuthorityVerifierStoreAsync, updateAuthorityVerifierStore } from "../authority-state.mjs";
 
-const PROVIDER_PORTS = Object.freeze({ "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793, "anthropic-d": 8794 });
+const PROVIDER_PORTS = Object.freeze({ "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793 });
 const SCOPES = new Set(["permit:mutate", "snapshot:read", "allowance:publish"]);
 const TOKEN_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

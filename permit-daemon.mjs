@@ -122,7 +122,7 @@ function startAuthorityDaemon() {
     const provider = process.env.CLAUDE_PERMIT_GATE_PROVIDER;
     const port = authorityInteger("CLAUDE_PERMIT_GATE_PORT");
     const testMode = process.env.CLAUDE_PERMIT_GATE_TEST_MODE === "1";
-    const providerPorts = { "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793, "anthropic-d": 8794 };
+    const providerPorts = { "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793 };
     const authorityId = process.env.CLAUDE_PERMIT_GATE_AUTHORITY_ID || undefined;
     const accountBindingId = process.env.CLAUDE_PERMIT_GATE_ACCOUNT_BINDING_ID;
     const verifierStoreOverride = process.env.CLAUDE_PERMIT_GATE_VERIFIER_STORE;

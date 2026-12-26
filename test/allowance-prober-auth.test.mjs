@@ -33,7 +33,7 @@ const temporaryAuth = (initial) => {
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
 test("a canonical Pi write on another account cannot erase the prober's rotated credential", { timeout: 30_000 }, async () => {
-  const temp = temporaryAuth({ "anthropic-a": expired("a"), "anthropic-d": expired("d") });
+  const temp = temporaryAuth({ "anthropic-a": expired("a"), "anthropic-c": expired("c") });
   const originalFetch = globalThis.fetch;
   const entered = deferred(); const release = deferred();
   let piWrite;
@@ -45,19 +45,19 @@ test("a canonical Pi write on another account cannot erase the prober's rotated 
     let refreshes = 0;
     globalThis.fetch = async (url, options) => {
       assert.equal(url, TOKEN_URL);
-      assert.equal(JSON.parse(options.body).refresh_token, "synthetic-d-old-refresh");
+      assert.equal(JSON.parse(options.body).refresh_token, "synthetic-c-old-refresh");
       refreshes++;
-      return { ok: true, text: async () => JSON.stringify({ access_token: "synthetic-d-new-access", refresh_token: "synthetic-d-new-refresh", expires_in: 3600 }) };
+      return { ok: true, text: async () => JSON.stringify({ access_token: "synthetic-c-new-access", refresh_token: "synthetic-c-new-refresh", expires_in: 3600 }) };
     };
-    const pending = resolveToken("anthropic-d");
+    const pending = resolveToken("anthropic-c");
     await new Promise((done) => setImmediate(done));
-    assert.equal(refreshes, 0, "the prober must wait for Pi's credential lock before refreshing D");
+    assert.equal(refreshes, 0, "the prober must wait for Pi's credential lock before refreshing C");
     release.resolve();
-    assert.equal(await pending, "synthetic-d-new-access");
+    assert.equal(await pending, "synthetic-c-new-access");
     await piWrite;
     assert.equal(refreshes, 1);
     assert.equal(temp.read()["anthropic-a"].refresh, "synthetic-a-new-refresh");
-    assert.equal(temp.read()["anthropic-d"].refresh, "synthetic-d-new-refresh");
+    assert.equal(temp.read()["anthropic-c"].refresh, "synthetic-c-new-refresh");
   } finally {
     release.resolve();
     await piWrite?.catch(() => {});
@@ -67,7 +67,7 @@ test("a canonical Pi write on another account cannot erase the prober's rotated 
 });
 
 test("concurrent stale reads of one account refresh once and return the rotated access", { timeout: 30_000 }, async () => {
-  const temp = temporaryAuth({ "anthropic-d": expired("d") });
+  const temp = temporaryAuth({ "anthropic-c": expired("c") });
   const originalFetch = globalThis.fetch;
   const entered = deferred(); const release = deferred();
   let first, second;
@@ -77,20 +77,20 @@ test("concurrent stale reads of one account refresh once and return the rotated 
     let refreshes = 0;
     globalThis.fetch = async (url, options) => {
       assert.equal(url, TOKEN_URL);
-      assert.equal(JSON.parse(options.body).refresh_token, "synthetic-d-old-refresh");
+      assert.equal(JSON.parse(options.body).refresh_token, "synthetic-c-old-refresh");
       refreshes++;
       entered.resolve();
       await release.promise;
-      return { ok: true, text: async () => JSON.stringify({ access_token: "synthetic-d-new-access", refresh_token: "synthetic-d-new-refresh", expires_in: 3600 }) };
+      return { ok: true, text: async () => JSON.stringify({ access_token: "synthetic-c-new-access", refresh_token: "synthetic-c-new-refresh", expires_in: 3600 }) };
     };
-    first = resolveFirst("anthropic-d");
+    first = resolveFirst("anthropic-c");
     await entered.promise;
-    second = resolveSecond("anthropic-d");
+    second = resolveSecond("anthropic-c");
     await new Promise((done) => setImmediate(done));
     release.resolve();
-    assert.deepEqual(await Promise.all([first, second]), ["synthetic-d-new-access", "synthetic-d-new-access"]);
+    assert.deepEqual(await Promise.all([first, second]), ["synthetic-c-new-access", "synthetic-c-new-access"]);
     assert.equal(refreshes, 1);
-    assert.equal(temp.read()["anthropic-d"].refresh, "synthetic-d-new-refresh");
+    assert.equal(temp.read()["anthropic-c"].refresh, "synthetic-c-new-refresh");
   } finally {
     release.resolve();
     await Promise.allSettled([first, second].filter(Boolean));
@@ -100,13 +100,14 @@ test("concurrent stale reads of one account refresh once and return the rotated 
 });
 
 test("missing, invalid, rejected, and incompatible OAuth fail closed without revealing a response body", { timeout: 30_000 }, async () => {
-  const temp = temporaryAuth({ "anthropic-b": { type: "api_key", key: "synthetic-wrong-type" }, "anthropic-c": expired("c"), "anthropic-d": { type: "oauth", access: "synthetic-d-access", expires: Date.now() + 3_600_000 } });
+  const temp = temporaryAuth({ "anthropic-b": { type: "api_key", key: "synthetic-wrong-type" }, "anthropic-c": expired("c") });
   const originalFetch = globalThis.fetch;
   try {
     const resolveToken = await createAllowanceAuth(temp.authPath, runtime);
     assert.equal(await resolveToken("anthropic-a"), undefined);
+    fs.writeFileSync(temp.authPath, JSON.stringify({ ...temp.read(), "anthropic-a": { type: "oauth", access: "synthetic-a-access", expires: Date.now() + 3_600_000 } }));
+    assert.equal(await resolveToken("anthropic-a"), undefined, "a credential without a refresh token cannot authenticate the lane");
     assert.equal(await resolveToken("anthropic-b"), undefined);
-    assert.equal(await resolveToken("anthropic-d"), undefined, "a credential without a refresh token cannot authenticate the lane");
     globalThis.fetch = async (url) => {
       assert.equal(url, TOKEN_URL);
       return { ok: false, status: 400, text: async () => "invalid_grant synthetic-private-response" };
@@ -127,7 +128,7 @@ test("standalone prober finds Pi independently of Node and continues usage after
     const gateDir = path.join(agentDir, "claude-permit-gate");
     fs.mkdirSync(gateDir, { recursive: true });
     const authPath = path.join(agentDir, "auth.json");
-    fs.writeFileSync(authPath, JSON.stringify({ "anthropic-a": expired("a"), "anthropic-c": fresh("c"), "anthropic-d": expired("d") }), { mode: 0o600 });
+    fs.writeFileSync(authPath, JSON.stringify({ "anthropic-a": expired("a"), "anthropic-b": expired("b"), "anthropic-c": fresh("c"), "anthropic-d": expired("d") }), { mode: 0o600 });
     fs.writeFileSync(path.join(gateDir, "authority-client.json"), JSON.stringify({}), { mode: 0o600 });
     const cli = path.join(runtime, "dist/cli.js");
     const preload = path.join(home, "mock-transport.mjs");
@@ -144,7 +145,7 @@ test("standalone prober finds Pi independently of Node and continues usage after
         if (url === ${JSON.stringify(TOKEN_URL)}) {
           const refresh = JSON.parse(options.body).refresh_token;
           if (refresh === "synthetic-a-old-refresh") return { ok: true, text: async () => JSON.stringify({ access_token: "synthetic-a-new-access", refresh_token: "synthetic-a-new-refresh", expires_in: 3600 }) };
-          if (refresh === "synthetic-d-old-refresh") return { ok: false, status: 400, text: async () => "invalid_grant synthetic-private-response" };
+          if (refresh === "synthetic-b-old-refresh") return { ok: false, status: 400, text: async () => "invalid_grant synthetic-private-response" };
         }
         if (url === ${JSON.stringify(USAGE_URL)}) {
           assert.ok(["Bearer synthetic-a-new-access", "Bearer synthetic-c-new-access"].includes(options.headers.authorization));
@@ -161,13 +162,12 @@ test("standalone prober finds Pi independently of Node and continues usage after
     assert.equal(run.status, 0, `isolated prober exit: ${run.error?.code ?? run.stderr}`);
     assert.match(run.stdout, /anthropic-a: usage 5h=24\.0% 7d=50\.0% fable=17\.0% -> local file/);
     assert.match(run.stdout, /anthropic-c: usage 5h=24\.0% 7d=50\.0% fable=17\.0% -> local file/);
-    assert.match(run.stdout, /anthropic-b: OAuth credential unavailable/);
-    assert.match(run.stdout, /anthropic-d: OAuth credential resolution failed/);
+    assert.match(run.stdout, /anthropic-b: OAuth credential resolution failed/);
+    assert.doesNotMatch(run.stdout + run.stderr, /anthropic-d/);
     assert.doesNotMatch(run.stdout + run.stderr, /synthetic-.*(?:access|refresh|response)|invalid_grant/);
     const failures = JSON.parse(fs.readFileSync(path.join(gateDir, "allowance-prober-credentials-v1.json"), "utf8"));
     assert.deepEqual(failures.lanes, {
-      "anthropic-b": { failedAtEpochMs: failures.lanes["anthropic-b"].failedAtEpochMs, reason: "OAuth credential unavailable" },
-      "anthropic-d": { failedAtEpochMs: failures.lanes["anthropic-d"].failedAtEpochMs, reason: "OAuth credential resolution failed" },
+      "anthropic-b": { failedAtEpochMs: failures.lanes["anthropic-b"].failedAtEpochMs, reason: "OAuth credential resolution failed" },
     });
     const usageA = JSON.parse(fs.readFileSync(path.join(agentDir, "usage-windows/anthropic-a.json"), "utf8"));
     const fableA = JSON.parse(fs.readFileSync(path.join(agentDir, "usage-windows/anthropic-a.fable.json"), "utf8"));

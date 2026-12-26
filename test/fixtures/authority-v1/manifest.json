@@ -1,5 +1,5 @@
 {
-  "schemaSha256": "412cedb7a4d0da26694d468c9bd06ada4affe309216687b58d9a46c8fd40aef7",
+  "schemaSha256": "593209dc8dc718fa42f895c63704eed9232fd0bc4baa71b2f9074aca63d94190",
   "referenceNowEpochMs": 1760000000000,
   "storedAllowanceObservedAtEpochMs": 1759999990000,
   "valid": [
@@ -27,9 +27,14 @@
       "sha256": "a2212a93fb987a2ddb5459eb4aaee5db090cc26184b19bde7c89477253a80444"
     },
     {
-      "file": "valid/authority-client-config.json",
+      "file": "valid/authority-client-config-legacy.json",
       "definition": "AuthorityClientConfigV1",
       "sha256": "f50b4469a21218296cabba0a5bb93ccebef130f3dd98e90d7c4c67a7a35b02b7"
+    },
+    {
+      "file": "valid/authority-client-config.json",
+      "definition": "AuthorityClientConfigV1",
+      "sha256": "c93b5df809277b53aba0512e4dc2a84e373bb8c02144098786e4453ebdbde930"
     },
     {
       "file": "valid/authority-state-header.json",
@@ -235,7 +240,7 @@
       "file": "invalid/config-origin-with-port.json",
       "definition": "AuthorityClientConfigV1",
       "expectedError": "must match",
-      "sha256": "37ea9201e1527fcce37b4c1a58e6db4ed73acdca24799b67e685c0e250b34bd8"
+      "sha256": "69ac00f35035c71c3254c977f4643e71da386ee8740b1093fab1775c8040f2af"
     },
     {
       "file": "invalid/error-retry-after-drift.json",

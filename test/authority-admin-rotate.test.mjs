@@ -12,7 +12,7 @@ import { authenticateAuthorityBearer, readAuthorityVerifierStore } from "../auth
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const admin = path.join(root, "scripts", "authority-admin.mjs");
 const installationId = "00000321-0000-4000-8000-000000000321";
-const lanes = "anthropic-a,anthropic-b,anthropic-c,anthropic-d";
+const lanes = "anthropic-a,anthropic-b,anthropic-c";
 
 function run(home, writer, args, secret) {
   return new Promise((resolve, reject) => {

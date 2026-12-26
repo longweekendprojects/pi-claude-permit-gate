@@ -145,8 +145,7 @@
       "enum": [
         "anthropic-a",
         "anthropic-b",
-        "anthropic-c",
-        "anthropic-d"
+        "anthropic-c"
       ]
     },
     "LaneId": {
@@ -154,8 +153,7 @@
       "enum": [
         "A",
         "B",
-        "C",
-        "D"
+        "C"
       ]
     },
     "AuthorityPort": {
@@ -163,8 +161,7 @@
       "enum": [
         8791,
         8792,
-        8793,
-        8794
+        8793
       ]
     },
     "AuthorityStatus": {
@@ -455,8 +452,7 @@
           "required": [
             "anthropic-a",
             "anthropic-b",
-            "anthropic-c",
-            "anthropic-d"
+            "anthropic-c"
           ],
           "properties": {
             "anthropic-a": {
@@ -469,7 +465,7 @@
               "$ref": "#/$defs/LaneConfigC"
             },
             "anthropic-d": {
-              "$ref": "#/$defs/LaneConfigD"
+              "$ref": "#/$defs/RetiredLaneConfigD"
             }
           }
         }
@@ -523,7 +519,8 @@
         }
       }
     },
-    "LaneConfigD": {
+    "RetiredLaneConfigD": {
+      "description": "Optional legacy configuration. Clients ignore this lane after validation.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -700,22 +697,6 @@
             "properties": {
               "port": {
                 "const": 8793
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "provider": {
-                "const": "anthropic-d"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "port": {
-                "const": 8794
               }
             }
           }
@@ -1033,25 +1014,6 @@
               },
               "port": {
                 "const": 8793
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "laneId": {
-                "const": "D"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "provider": {
-                "const": "anthropic-d"
-              },
-              "port": {
-                "const": 8794
               }
             }
           }
@@ -1803,7 +1765,15 @@
           "maxItems": 4,
           "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/Provider"
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Provider"
+              },
+              {
+                "const": "anthropic-d",
+                "description": "Accepted in stored verifier records only. Grants no access."
+              }
+            ]
           }
         },
         "generation": {
@@ -1949,22 +1919,6 @@
             "properties": {
               "port": {
                 "const": 8793
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "provider": {
-                "const": "anthropic-d"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "port": {
-                "const": 8794
               }
             }
           }
@@ -2632,25 +2586,6 @@
               },
               "port": {
                 "const": 8793
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "laneId": {
-                "const": "D"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "provider": {
-                "const": "anthropic-d"
-              },
-              "port": {
-                "const": 8794
               }
             }
           }

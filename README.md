@@ -77,7 +77,7 @@ node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("b
   node scripts/authority-admin.mjs enroll \
     --installation-id <installation-uuid> \
     --scope permit:mutate \
-    --lanes anthropic-a,anthropic-b,anthropic-c,anthropic-d \
+    --lanes anthropic-a,anthropic-b,anthropic-c \
     --token-id <opaque-token-id> \
     --keychain-service <keychain-service> \
     --keychain-account <keychain-account> \
@@ -107,7 +107,7 @@ These commands are build artifacts, not authorization to access a live Keychain,
 
 ## Provider pools
 
-The default mapping supports Pi's built-in Anthropic provider and four account-lane aliases:
+The default mapping supports Pi's built-in Anthropic provider and three account-lane aliases:
 
 | Provider | Port |
 | --- | ---: |
@@ -115,7 +115,6 @@ The default mapping supports Pi's built-in Anthropic provider and four account-l
 | `anthropic-a` | 8791 |
 | `anthropic-b` | 8792 |
 | `anthropic-c` | 8793 |
-| `anthropic-d` | 8794 |
 
 Override the complete provider map when your provider names or ports differ:
 
@@ -133,7 +132,7 @@ Fix or unset the override and restart Pi. To turn off the gate, restart Pi with 
 
 `CLAUDE_PERMIT_GATE_MODE=local` is the default and preserves the local H1 daemon workflow. In local mode, `CLAUDE_PERMIT_GATE_ORIGIN`, `CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG`, `CLAUDE_PERMIT_GATE_DAEMON_MODE`, and every `CLAUDE_PERMIT_GATE_AUTHORITY_*` setting must be absent.
 
-`CLAUDE_PERMIT_GATE_MODE=authority-client` is an explicit shared-authority client. It requires `CLAUDE_PERMIT_GATE_ORIGIN=https://<dns-host>` and an absolute `CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG` path before Pi registers hooks. The owner-only (`0600`) non-secret JSON configuration must conform to `AuthorityClientConfigV1` in the [normative protocol](docs/authority-protocol-v1.md), including its matching origin, authority UUID, stable installation UUID, three Keychain references, monitor fields, and fixed A-D ports/account bindings. An optional `CLAUDE_PERMIT_GATE_PROVIDER_PORTS` must contain exactly that A-D mapping.
+`CLAUDE_PERMIT_GATE_MODE=authority-client` is an explicit shared-authority client. It requires `CLAUDE_PERMIT_GATE_ORIGIN=https://<dns-host>` and an absolute `CLAUDE_PERMIT_GATE_AUTHORITY_CONFIG` path before Pi registers hooks. The owner-only (`0600`) non-secret JSON configuration must conform to `AuthorityClientConfigV1` in the [normative protocol](docs/authority-protocol-v1.md), including its matching origin, authority UUID, stable installation UUID, three Keychain references, monitor fields, and fixed A-C ports/account bindings. If you set `CLAUDE_PERMIT_GATE_PROVIDER_PORTS`, use the same A-C ports. The client accepts and ignores a valid `anthropic-d` entry in older files or `anthropic-d:8794` in older port overrides.
 
 Authority-client requests append each configured lane port to the HTTPS origin. They retrieve only the `permit:mutate` bearer from the configured Keychain reference, verify authority/provider/port/protocol identity before ticket creation, and persist unresolved tickets beside the configuration with owner-only permissions. While attached to the authority they never probe loopback, start a daemon, use a local fallback, or include a working directory in authority payloads; only the explicit operator bypass below detaches a machine to local gating. A lost mutation response reads the ticket before retrying its operation ID, and Pi does not begin another provider request until the previous completion is acknowledged.
 
@@ -141,7 +140,7 @@ Authority-client requests append each configured lane port to the HTTPS origin. 
 
 When a machine cannot reach the authority host, bypass switches it to its own local daemon pools on the same lane ports, so requests are still gated, but only against local concurrency. The gate does this on its own, and the operator can also do it by hand.
 
-**Automatically.** When the authority gives no answer for 20 seconds, over at least two failed requests in a row, the gate turns bypass on for the whole machine. A request that fails without any answer, or a 502 or 504 from the Tailscale proxy with no authority body, counts as no answer. Any answer from the authority, including a refusal, resets the count, so a lane restart or a single dropped connection never detaches the machine. While this automatic bypass is on, every Pi session checks the health of all four lanes every 10 seconds. After three healthy checks in a row it removes the bypass, and the machine shares the authority pool again. An automatic bypass expires 10 minutes after it was last renewed, and the checks renew it while the authority stays down, so a machine with no running session rejoins on its own. The gate never replaces or removes a bypass the operator set. The authority host never bypasses automatically, because its own lane jobs hold the lane ports. Each authority request must connect within 10 seconds and finish within 45, so an unreachable host is noticed in about 20 seconds. Set `CLAUDE_PERMIT_GATE_AUTO_BYPASS_AFTER_MS=0` to turn automatic bypass off.
+**Automatically.** When the authority gives no answer for 20 seconds, over at least two failed requests in a row, the gate turns bypass on for the whole machine. A request that fails without any answer, or a 502 or 504 from the Tailscale proxy with no authority body, counts as no answer. Any answer from the authority, including a refusal, resets the count, so a lane restart or a single dropped connection never detaches the machine. While this automatic bypass is on, every Pi session checks the health of all three lanes every 10 seconds. After three healthy checks in a row it removes the bypass, and the machine shares the authority pool again. An automatic bypass expires 10 minutes after it was last renewed, and the checks renew it while the authority stays down, so a machine with no running session rejoins on its own. The gate never replaces or removes a bypass the operator set. The authority host never bypasses automatically, because its own lane jobs hold the lane ports. Each authority request must connect within 10 seconds and finish within 45, so an unreachable host is noticed in about 20 seconds. Set `CLAUDE_PERMIT_GATE_AUTO_BYPASS_AFTER_MS=0` to turn automatic bypass off.
 
 A background job, `com.longweekendprojects.claude-authority-watchdog`, applies the same rules for the whole machine. It checks every lane's health without credentials every 5 seconds, and every 10 seconds while bypassed. It turns bypass on only when no lane answers, so one lane down on the authority host does not detach the machine. It works whatever gate version each running session loaded, and needs no Pi session at all. Any gate since v0.4.37 rereads the bypass file while a request waits, so a waiting request in an older session also moves to local gating within a second. `node scripts/bootstrap-client.mjs --jobs-only` installs it on client machines and skips the authority host. Its log is `~/Library/Logs/Claude Permit Authority/claude-authority-watchdog.log`.
 
@@ -186,7 +185,7 @@ The daemon reads its settings when it first starts. Each pool defaults to two co
 | `CLAUDE_PERMIT_GATE_MAX_SPAWN_BACKOFF_MS` | `30000` | Maximum retry delay for a failed daemon launch. |
 | `CLAUDE_PERMIT_GATE_VERBOSE` | `0` | Set to `1` for permit-grant notifications. |
 
-Account-lane installations can retain `CLAUDE_LANE_A_*` through `CLAUDE_LANE_D_*` settings for each lane's `MIN`, `MAX`, `START`, `COOLDOWN_MS`, `MAX_COOLDOWN_MS`, `INCREASE_AFTER_MS`, and `PERMIT_TTL_MS` values. The initial release also honors matching legacy `ANTHROPIC_PERMIT_GATE_*` names while migrating to `CLAUDE_PERMIT_GATE_*`.
+Account-lane installations can retain `CLAUDE_LANE_A_*` through `CLAUDE_LANE_C_*` settings for each lane's `MIN`, `MAX`, `START`, `COOLDOWN_MS`, `MAX_COOLDOWN_MS`, `INCREASE_AFTER_MS`, and `PERMIT_TTL_MS` values. The initial release also honors matching legacy `ANTHROPIC_PERMIT_GATE_*` names while migrating to `CLAUDE_PERMIT_GATE_*`.
 
 `CLAUDE_PERMIT_GATE_PROVIDER_PORTS`, `CLAUDE_PERMIT_GATE_DISABLE`, `CLAUDE_PERMIT_GATE_BYPASS`, retry settings, and throttle settings are read when Pi loads the extension. Restart Pi after changing them. The `/claude-permit-bypass` toggle is read per request and needs no restart. The daemon reads its own concurrency settings when it starts. Normal request handling and this package's commands never terminate a daemon.
 
@@ -247,9 +246,9 @@ The gate persists active leases and cooldown state before a graceful daemon rest
 
 ## Authority operations
 
-Authority packaging stages the current clean commit as an immutable release and generates four per-user LaunchAgents for lanes A-D. The generated jobs use only loopback ports `8791` through `8794`, run after login, restart after failed exits, and contain no bearer, Keychain, or verifier value. They do not configure Tailscale Serve or launchd while running in dry-run mode.
+Authority packaging stages the current clean commit as an immutable release and generates three per-user LaunchAgents for lanes A-C. The generated jobs use only loopback ports `8791` through `8793`, run after login, restart after failed exits, and contain no bearer, Keychain, or verifier value. They do not configure Tailscale Serve or launchd while running in dry-run mode.
 
-Production generation requires measured timing, four account-binding UUIDs, and an operator attestation that the immutable H1 release (`v0.2.0`) is published, installed, and verified. The attestation is checked against the local tag and commit before staging, but it does not replace the required live H1 verification. Use a temporary home and output directory for artifact review:
+Production generation requires measured timing, three account-binding UUIDs, and an operator attestation that the immutable H1 release (`v0.2.0`) is published, installed, and verified. The attestation is checked against the local tag and commit before staging, but it does not replace the required live H1 verification. Use a temporary home and output directory for artifact review:
 
 ```bash
 h1_commit="$(git rev-parse 'v0.2.0^{commit}')"
@@ -258,27 +257,27 @@ temporary_output="$(mktemp -d)"
 scripts/install-authority.sh --dry-run --home "$temporary_home" --output "$temporary_output" \
   --authority-id <authority-uuid> \
   --account-binding-a <lane-a-binding-uuid> --account-binding-b <lane-b-binding-uuid> \
-  --account-binding-c <lane-c-binding-uuid> --account-binding-d <lane-d-binding-uuid> \
+  --account-binding-c <lane-c-binding-uuid> \
   --offer-ttl-ms <measured-offer-ttl-ms> --renew-interval-ms <measured-renew-interval-ms> \
   --renew-deadline-ms <measured-renew-deadline-ms> --terminal-retention-ms <measured-retention-ms> \
   --h1-release v0.2.0 --h1-installed-build "$h1_commit" --h1-verified
 scripts/validate-authority.sh --artifacts-only --output "$temporary_output"
 ```
 
-The dry run writes an immutable commit-addressed release, four plist artifacts, and a hash manifest only below the temporary output directory. It never invokes `launchctl`, reads Keychain, starts a listener, or changes Serve/Tailnet state. Timing is never defaulted: offer TTL must be 5,000-120,000 ms, renew interval 5,000-300,000 ms, renew deadline 15,000-3,600,000 ms and at least three intervals, and terminal retention at least 86,400,000 ms.
+The dry run writes an immutable commit-addressed release, three plist artifacts, and a hash manifest only below the temporary output directory. It never invokes `launchctl`, reads Keychain, starts a listener, or changes Serve/Tailnet state. Timing is never defaulted: offer TTL must be 5,000-120,000 ms, renew interval 5,000-300,000 ms, renew deadline 15,000-3,600,000 ms and at least three intervals, and terminal retention at least 86,400,000 ms.
 
 Outside dry-run mode, the installer requires every lane to have been explicitly created with `authority-admin.mjs bootstrap` before it copies any plist or loads any label. A missing or invalid lane state fails the preflight and cannot be recreated by a job restart. `scripts/install-authority.sh --rollback-lane anthropic-a` restores only that lane's prior plist, and `scripts/install-authority.sh --uninstall` removes the four job definitions. Both preserve lane state, verifier records, logs, and immutable staged releases. Use either live action only after the deployment gates in the authority protocol are satisfied.
 
 ### Account and peer deployment gates
 
-Before an A-D authority cutover, compare the same lane's redacted account fingerprint on both Macs. The profile helper accepts an already-valid OAuth access token only from standard input, reads only `GET https://api.anthropic.com/api/oauth/profile`, does not refresh or store the token, and writes only the provider and canonical SHA-256 value. Expired or malformed tokens fail closed for that lane. Profile reads stop after 20 seconds, then allow one second for child-process termination. Do not redirect its input or output to a persistent file.
+Before an A-C authority cutover, compare the same lane's redacted account fingerprint on both Macs. The profile helper accepts an already-valid OAuth access token only from standard input, reads only `GET https://api.anthropic.com/api/oauth/profile`, does not refresh or store the token, and writes only the provider and canonical SHA-256 value. Expired or malformed tokens fail closed for that lane. Profile reads stop after 20 seconds, then allow one second for child-process termination. Do not redirect its input or output to a persistent file.
 
 ```bash
 natural-token-producer | scripts/account-fingerprint.mjs --provider anthropic-a
 # anthropic-a <sha256(profile-v1 NUL lowercase-account-uuid NUL lowercase-organization-uuid)>
 ```
 
-Run this once per A-D lane on both Macs after a natural refresh or approved reauthentication. Compare matching lane output out of band. A swapped lane or organization change produces a different fingerprint and blocks only that lane. Create random account-binding IDs only after all four pairs match; do not derive them from a fingerprint.
+Run this once per A-C lane on both Macs after a natural refresh or approved reauthentication. Compare matching lane output out of band. A swapped lane or organization change produces a different fingerprint and blocks only that lane. Create random account-binding IDs only after all three pairs match; do not derive them from a fingerprint.
 
 `validate-peer.sh` consumes one redacted readiness record from an operator-supplied, read-only peer command. The command receives no arguments and must emit exactly `mode`, `buildId`, `installationId`, `keychainLookup`, and `localListeners` as the JSON shape shown by `--help`. The helper prints only the mode, build, stable installation-ID presence, Keychain lookup result, and absence of local listeners. It never prints identifiers, Keychain references, listener details, command output, or command errors.
 
@@ -292,15 +291,15 @@ An unavailable peer, wrong mode or build, missing stable installation ID, failed
 
 ### Private Tailnet policy and Serve artifacts
 
-`deploy/tailscale/permit-authority-grant.hujson.example` is a lintable, additive policy template. It allows confirmed Ruminaider (`100.103.181.53`) and only the explicitly unresolved `operator-supplied-peer` alias to reach Ruminaider TCP ports `8791-8794`. The placeholder is not a peer identity or a client tag. It must be replaced only after the operator confirms a stable peer Tailnet IP and the Tailnet owner approves the complete policy. Until then, deployment stops; no local bypass is allowed.
+`deploy/tailscale/permit-authority-grant.hujson.example` is a lintable, additive policy template. It allows confirmed Ruminaider (`100.103.181.53`) and only the explicitly unresolved `operator-supplied-peer` alias to reach Ruminaider TCP ports `8791-8793`. The placeholder is not a peer identity or a client tag. It must be replaced only after the operator confirms a stable peer Tailnet IP and the Tailnet owner approves the complete policy. Until then, deployment stops; no local bypass is allowed.
 
 ```bash
 scripts/validate-authority.sh --artifacts-only --policy deploy/tailscale/permit-authority-grant.hujson.example
 ```
 
-The artifact validator proves the template matrix: Ruminaider self and the named peer alias can reach only the four authority ports, while another same-user device, another Tailnet member, and public paths cannot. It rejects a missing self rule, an altered peer placeholder, client tags, broad selectors, unexpected authority ACLs, and Funnel configuration. Before policy submission, audit the complete Tailnet policy for any ACL or grant that can also match Ruminaider TCP `8791-8794`; a narrow additive rule does not reduce an existing broader rule.
+The artifact validator proves the template matrix: Ruminaider self and the named peer alias can reach only the three authority ports, while another same-user device, another Tailnet member, and public paths cannot. It rejects a missing self rule, an altered peer placeholder, client tags, broad selectors, unexpected authority ACLs, and Funnel configuration. Before policy submission, audit the complete Tailnet policy for any ACL or grant that can also match Ruminaider TCP `8791-8793`; a narrow additive rule does not reduce an existing broader rule.
 
-After the peer is confirmed and the deployment gate is approved, use the app-bundled CLI to add or remove one private listener at a time. These examples operate on lane A only; substitute one other A-D port only when changing that one lane.
+After the peer is confirmed and the deployment gate is approved, use the app-bundled CLI to add or remove one private listener at a time. These examples operate on lane A only; substitute one other A-C port only when changing that one lane.
 
 ```bash
 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --https=8791 --bg http://127.0.0.1:8791

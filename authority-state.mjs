@@ -6,8 +6,9 @@ import path from "node:path";
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 const MAX_EPOCH_MS = 253_402_300_799_999;
-const PROVIDER_PORTS = Object.freeze({ "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793, "anthropic-d": 8794 });
-const LANE_IDS = Object.freeze({ "anthropic-a": "A", "anthropic-b": "B", "anthropic-c": "C", "anthropic-d": "D" });
+const PROVIDER_PORTS = Object.freeze({ "anthropic-a": 8791, "anthropic-b": 8792, "anthropic-c": 8793 });
+const LANE_IDS = Object.freeze({ "anthropic-a": "A", "anthropic-b": "B", "anthropic-c": "C" });
+const RETIRED_PROVIDER = "anthropic-d";
 const TICKET_STATES = new Set(["queued", "offered", "active", "uncertain", "cancelled", "released", "throttled", "offerExpired"]);
 const TERMINAL_STATES = new Set(["cancelled", "released", "throttled", "offerExpired"]);
 const ACTIVE_STATES = new Set(["offered", "active", "uncertain"]);
@@ -123,6 +124,7 @@ function verifierUnauthorized() {
   return new AuthorityError("unauthenticated", { message: "bearer is unavailable" });
 }
 
+// Keep retired lanes in stored records for rotation and revocation checks, but never authorize them.
 function validateVerifierStore(value) {
   if (!hasExactKeys(value, ["schemaVersion", "generation", "verifiers"]) || value.schemaVersion !== 1 || !isSafeInteger(value.generation, 1) || !Array.isArray(value.verifiers) || value.verifiers.length === 0 || value.verifiers.length > MAX_VERIFIER_RECORDS) throw verifierFault();
   const tokenIds = new Set();
@@ -132,7 +134,7 @@ function validateVerifierStore(value) {
   const records = new Map();
   for (const record of value.verifiers) {
     const keys = ["tokenId", "verifierSha256", "installationId", "scope", "laneAllowlist", "generation", "issuedAtEpochMs", "expiresAtEpochMs", "predecessorTokenId", "revokedAtEpochMs"];
-    if (!hasExactKeys(record, keys) || !TOKEN_ID_PATTERN.test(record.tokenId) || !VERIFIER_SHA256_PATTERN.test(record.verifierSha256) || !isUuid(record.installationId) || !VERIFIER_SCOPES.has(record.scope) || !Array.isArray(record.laneAllowlist) || record.laneAllowlist.length === 0 || record.laneAllowlist.length > Object.keys(PROVIDER_PORTS).length || new Set(record.laneAllowlist).size !== record.laneAllowlist.length || !record.laneAllowlist.every((provider) => provider in PROVIDER_PORTS) || !isSafeInteger(record.generation, 1, value.generation) || !isEpochMs(record.issuedAtEpochMs) || !isEpochMs(record.expiresAtEpochMs) || record.expiresAtEpochMs <= record.issuedAtEpochMs || record.predecessorTokenId !== null && !TOKEN_ID_PATTERN.test(record.predecessorTokenId) || record.revokedAtEpochMs !== null && (!isEpochMs(record.revokedAtEpochMs) || record.revokedAtEpochMs < record.issuedAtEpochMs)) throw verifierFault();
+    if (!hasExactKeys(record, keys) || !TOKEN_ID_PATTERN.test(record.tokenId) || !VERIFIER_SHA256_PATTERN.test(record.verifierSha256) || !isUuid(record.installationId) || !VERIFIER_SCOPES.has(record.scope) || !Array.isArray(record.laneAllowlist) || record.laneAllowlist.length === 0 || record.laneAllowlist.length > Object.keys(PROVIDER_PORTS).length + 1 || new Set(record.laneAllowlist).size !== record.laneAllowlist.length || !record.laneAllowlist.every((provider) => typeof provider === "string" && (Object.hasOwn(PROVIDER_PORTS, provider) || provider === RETIRED_PROVIDER)) || !isSafeInteger(record.generation, 1, value.generation) || !isEpochMs(record.issuedAtEpochMs) || !isEpochMs(record.expiresAtEpochMs) || record.expiresAtEpochMs <= record.issuedAtEpochMs || record.predecessorTokenId !== null && !TOKEN_ID_PATTERN.test(record.predecessorTokenId) || record.revokedAtEpochMs !== null && (!isEpochMs(record.revokedAtEpochMs) || record.revokedAtEpochMs < record.issuedAtEpochMs)) throw verifierFault();
     if (tokenIds.has(record.tokenId) || verifierDigests.has(record.verifierSha256)) throw verifierFault();
     tokenIds.add(record.tokenId);
     verifierDigests.add(record.verifierSha256);
@@ -631,8 +633,9 @@ export function authenticateAuthorityBearer(authorization, store, { requiredScop
   const digestMatches = crypto.timingSafeEqual(verifier, digest);
   if (!record || !digestMatches || record.revokedAtEpochMs !== null || now < record.issuedAtEpochMs || now >= record.expiresAtEpochMs) throw verifierUnauthorized();
   if (requiredScope !== undefined && record.scope !== requiredScope) throw new AuthorityError("forbidden_scope", { message: "scope is not allowed" });
-  if (provider !== undefined && !record.laneAllowlist.includes(provider)) throw new AuthorityError("forbidden_lane", { message: "lane is not allowed" });
-  return { installationId: record.installationId, providers: [...record.laneAllowlist], scope: record.scope, tokenId: record.tokenId, verifierGeneration: store.generation };
+  const providers = record.laneAllowlist.filter((lane) => lane !== RETIRED_PROVIDER);
+  if (providers.length === 0 || provider !== undefined && !providers.includes(provider)) throw new AuthorityError("forbidden_lane", { message: "lane is not allowed" });
+  return { installationId: record.installationId, providers, scope: record.scope, tokenId: record.tokenId, verifierGeneration: store.generation };
 }
 
 function assertExactObject(value, required, optional = []) {

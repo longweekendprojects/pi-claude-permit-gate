@@ -31,13 +31,13 @@ test("the watchdog detaches the whole machine when the authority stops answering
   const file = gate.bypassStatePath(path.join(directory, "authority-client.json"));
   let clock = 1_000_000; let up = true; let laneDown; const probed = [];
   const realNow = Date.now; Date.now = () => clock; t.after(() => { Date.now = realNow; });
-  const watchdog = createWatchdog({ gate: { ...gate, createAutoBypass: (options) => gate.createAutoBypass({ ...options, now: () => clock }) }, file, origin: "https://authority.example", ports: [8791, 8792, 8793, 8794], probeLane: async (_origin, port) => { probed.push(port); return up && port !== laneDown; } });
+  const watchdog = createWatchdog({ gate: { ...gate, createAutoBypass: (options) => gate.createAutoBypass({ ...options, now: () => clock }) }, file, origin: "https://authority.example", ports: [8791, 8792, 8793], probeLane: async (_origin, port) => { probed.push(port); return up && port !== laneDown; } });
   const state = () => gate.readBypassState(file, clock, false);
 
   assert.equal(await watchdog.step(), 5_000);
-  assert.deepEqual(probed, [8791, 8792, 8793, 8794]);
+  assert.deepEqual(probed, [8791, 8792, 8793]);
   // One lane down on the authority host does not take the machine off the shared pool.
-  laneDown = 8794;
+  laneDown = 8793;
   for (let elapsed = 0; elapsed < 60_000; elapsed += 5_000) { await watchdog.step(); clock += 5_000; }
   assert.equal(state().enabled, false);
   laneDown = undefined; up = false;
